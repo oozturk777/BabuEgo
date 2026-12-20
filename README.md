@@ -38,6 +38,10 @@ dotnet publish BabuEgo -c Release -r win-x64 --self-contained false -p:PublishSi
 
 Started from a console it opens a small window; started by a GUI (input redirected) it speaks UCI.
 
+## License
+
+GNU General Public License v3.0, see [LICENSE](LICENSE).
+
 ## Versions
 
 Versions are numbered 0001, 0002, ... The same number is the git tag, the UCI name
