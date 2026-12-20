@@ -1,7 +1,7 @@
 # BabuEgo – Changelog
 
-Versions are numbered 0001, 0002, ... The same number is used for the git tag,
-the UCI name (`id name BabuEgo 0001`) and the build folder (`BabuEgo_0001\`).
+Versions are numbered 0001, 0002, ... The same number is used for the git tag and release
+(`BabuEgo_0001`), the UCI name (`id name BabuEgo 0001`) and the build folder (`BabuEgo_0001\`).
 Every version after 0001 is accepted only after an Elo test against the previous one.
 
 ## 0001 – Starting point (2026-12-17)
