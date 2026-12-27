@@ -27,6 +27,20 @@ public static class LMR
         return Math.Max(r, 0);
     }
 
+    // A capture or promotion that loses material (SEE < 0): half the table value, at least one ply.
+    public static int BadNoisyReduction(int depth, int moveNumber, bool pvNode)
+    {
+        return Math.Max(Reduction(depth, moveNumber, pvNode) / 2, 1);
+    }
+
+    // One ply per half of one history table's range
+    private const int HistoryDivisor = QuietHistory.Max / 2;
+
+    public static int HistoryAdjustment(int historyScore)
+    {
+        return historyScore / HistoryDivisor;
+    }
+
     // 0.75 + ln(depth) * ln(moveNumber) / 2.25 (rounded down)
     private static int[] BuildTable()
     {

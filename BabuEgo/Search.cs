@@ -85,7 +85,10 @@ public sealed class Searcher
     {
         public Move Move;    // the move played from this ply (Move.None: null move, or not played yet);
                              // it holds the moving piece, the color follows from the ply
+        public int StaticEval;   // static evaluation at this ply (NoStaticEval: in check, or before the root)
     }
+
+    private const int NoStaticEval = -Infinity;
 
     // Items before the root (ply -1, -2) exist so that every node can look back two plies.
     // Always accessed by ref (Item(ply)): a copy would lose what is written to it.
@@ -158,6 +161,8 @@ public sealed class Searcher
         repetitions.SetGame(gameKeys);
         history.NewSearch();
         Array.Clear(searchStack);
+        Item(-1).StaticEval = NoStaticEval;
+        Item(-2).StaticEval = NoStaticEval;
         SetTimeLimits(pos.SideToMove, in limits);
         hardNodeLimit = limits.Nodes > 0 ? limits.Nodes * NodeHardFactor : long.MaxValue;
         LastScore = 0;
@@ -360,7 +365,9 @@ public sealed class Searcher
         bool pvNode = beta - alpha > 1;   // a full window: this node can be on the PV
 
         // Static evaluation, for the pruning decisions below (not used in check: there is no "stand still")
-        int staticEval = inCheck ? -Infinity : Evaluate(in pos, ply);
+        int staticEval = inCheck ? NoStaticEval : Evaluate(in pos, ply);
+        Item(ply).StaticEval = staticEval;
+        bool improving = !inCheck && staticEval > Item(ply - 2).StaticEval;
 
         // Reverse futility pruning: shallow, not on the PV, and even after giving away
         // a margin per ply of depth left we are still above beta: the opponent will avoid
@@ -513,7 +520,23 @@ public sealed class Searcher
                 && quiet && !givesCheck
                 && move != killer1 && move != killer2 && move != counterMove)
             {
-                reduction = Math.Min(LMR.Reduction(depth, legalMoves, pvNode), newDepth - 1);   // at least depth 1 left
+                int historyScore = history.QuietScore(us, move, previous1, previous2);
+                reduction = LMR.Reduction(depth, legalMoves, pvNode) - LMR.HistoryAdjustment(historyScore);
+                if (!improving)
+                {
+                    reduction++;
+                }
+
+                reduction = Math.Clamp(reduction, 0, newDepth - 1);   // never an extension, at least depth 1 left
+            }
+            else
+            if (depth >= LMR.MinDepth
+                && legalMoves > (pvNode ? LMR.MinMovesPv : LMR.MinMovesNonPv)
+                && !inCheck
+                && picker.IsBadNoisy && !givesCheck)
+            {
+                // A late capture or promotion that loses material
+                reduction = Math.Min(LMR.BadNoisyReduction(depth, legalMoves, pvNode), newDepth - 1);
             }
 
             // Principal variation search: the first move gets the full window. Every later move is
