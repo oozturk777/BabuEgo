@@ -42,7 +42,7 @@ public struct InlineArray256<T>
     private T element;
 }
 
-// One value per neuron of an NNUE layer (NnueForward, NnueBackward)
+// One value per neuron of an NNUE layer (NnueForward, NnueMath.CalcGrads)
 
 [InlineArray(NnueConfig.H1)]
 public struct NnueH1Values

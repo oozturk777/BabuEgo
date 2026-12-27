@@ -1,9 +1,9 @@
 ﻿namespace BabuEgo;
 
-// Checks the backward pass against numerical derivatives (UCI command "nnuegradcheck <file> [positions]").
+// Checks NnueMath.CalcGrads against numerical derivatives (UCI command "nnuegradcheck <file> [positions]").
 //
 // For a few random weights of every parameter group:
-//   analytic  = the gradient from NnueMath.Backward, summed over the positions,
+//   analytic  = the gradient from NnueMath.CalcGrads, summed over the positions,
 //   numerical = (L(w + eps) − L(w − eps)) / (2 eps), L = loss summed over the positions.
 // Near a CReLU corner (input exactly 0 or 1) the numerical derivative is not defined: if two step
 // sizes give different numerical values, the sample is skipped and counted as "corner".
@@ -42,19 +42,18 @@ public static class NnueGradCheck
 
         }
 
-        var net = new NnueNetwork();
-        net.Randomize(NetworkSeed);
-        var grad = new NnueGradients();
+        var weights = new NnueWeights();
+        weights.Randomize(NetworkSeed);
+        var grad = new NnueWeights();
 
         // Analytic gradients: the same steps as the trainer
         foreach (TrainingPosition position in positions)
         {
-            NnueMath.Forward(net, in position, out NnueForward forward);
-            double outputGradient = NnueMath.OutputGradient(forward.Output, in position);
-            NnueMath.Backward(net, in position, in forward, outputGradient, grad);
+            NnueMath.Forward(in weights, in position, out NnueForward forward);
+            NnueMath.CalcGrads(in weights, in position, in forward, ref grad);
         }
 
-        double totalLoss = TotalLoss(net, positions);
+        double totalLoss = TotalLoss(in weights, positions);
         output($"info string nnuegradcheck positions {positions.Count} loss {totalLoss:E6}");
 
         var random = new Random(SampleSeed);
@@ -62,7 +61,7 @@ public static class NnueGradCheck
         bool allPassed = true;
         int g = 0;
 
-        foreach ((string name, double[][] rows) in net.Groups())
+        foreach ((string name, double[][] rows) in weights.Groups())
         {
             double[][] gradRows = gradGroups[g].Rows;
             g++;
@@ -77,8 +76,8 @@ public static class NnueGradCheck
                 int column = random.Next(rows[row].Length);
 
                 double analytic = gradRows[row][column];
-                double numerical = Numerical(net, rows[row], column, Epsilon, positions);
-                double numericalSmall = Numerical(net, rows[row], column, SmallEpsilon, positions);
+                double numerical = Numerical(in weights, rows[row], column, Epsilon, positions);
+                double numericalSmall = Numerical(in weights, rows[row], column, SmallEpsilon, positions);
 
                 if (RelativeDifference(numerical, numericalSmall) > CornerTolerance)
                 {
@@ -116,27 +115,27 @@ public static class NnueGradCheck
         return NnueConfig.IndexFor(perspective, feature);
     }
 
-    private static double Numerical(NnueNetwork net, double[] row, int column, double epsilon,
+    private static double Numerical(in NnueWeights weights, double[] row, int column, double epsilon,
                                     List<TrainingPosition> positions)
     {
         double saved = row[column];
 
         row[column] = saved + epsilon;
-        double lossPlus = TotalLoss(net, positions);
+        double lossPlus = TotalLoss(in weights, positions);
 
         row[column] = saved - epsilon;
-        double lossMinus = TotalLoss(net, positions);
+        double lossMinus = TotalLoss(in weights, positions);
 
         row[column] = saved;
         return (lossPlus - lossMinus) / (2.0 * epsilon);
     }
 
-    private static double TotalLoss(NnueNetwork net, List<TrainingPosition> positions)
+    private static double TotalLoss(in NnueWeights weights, List<TrainingPosition> positions)
     {
         double loss = 0.0;
         foreach (TrainingPosition position in positions)
         {
-            NnueMath.Forward(net, in position, out NnueForward forward);
+            NnueMath.Forward(in weights, in position, out NnueForward forward);
             loss += NnueMath.Loss(forward.Output, in position);
         }
 

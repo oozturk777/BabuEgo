@@ -1,7 +1,7 @@
 namespace BabuEgo;
 
-// Adam optimizer. The two moments have the network's layout too (NnueParameters), so for every
-// weight the weight, its gradient, M and V have the same name and place.
+// Adam optimizer. The weights, their gradients, M and V are all NnueWeights: for every
+// weight they have the same name and place.
 //
 //   g = gradient / batch size
 //   M = Beta1 × M + (1 − Beta1) × g
@@ -13,36 +13,36 @@ public sealed class NnueAdam
     private const double Beta2 = 0.999;
     private const double Epsilon = 1e-8;
 
-    private readonly NnueParameters m = new NnueParameters();
-    private readonly NnueParameters v = new NnueParameters();
+    private readonly NnueWeights m = new NnueWeights();
+    private readonly NnueWeights v = new NnueWeights();
     private long steps;
 
-    public void Step(NnueNetwork net, NnueGradients grad, int batchSize, double learningRate)
+    public void Step(ref NnueWeights weights, in NnueWeights grad, int batchSize, double learningRate)
     {
         steps++;
         double correction1 = 1.0 - Math.Pow(Beta1, steps);
         double correction2 = 1.0 - Math.Pow(Beta2, steps);
 
-        var netGroups = net.Groups().ToList();
+        var weightGroups = weights.Groups().ToList();
         var gradGroups = grad.Groups().ToList();
         var mGroups = m.Groups().ToList();
         var vGroups = v.Groups().ToList();
 
-        for (int group = 0; group < netGroups.Count; group++)
+        for (int group = 0; group < weightGroups.Count; group++)
         {
-            double[][] weightRows = netGroups[group].Rows;
+            double[][] weightRows = weightGroups[group].Rows;
             double[][] gradRows = gradGroups[group].Rows;
             double[][] mRows = mGroups[group].Rows;
             double[][] vRows = vGroups[group].Rows;
 
             for (int row = 0; row < weightRows.Length; row++)
             {
-                double[] weights = weightRows[row];
+                double[] weightRow = weightRows[row];
                 double[] gradients = gradRows[row];
                 double[] mRow = mRows[row];
                 double[] vRow = vRows[row];
 
-                for (int i = 0; i < weights.Length; i++)
+                for (int i = 0; i < weightRow.Length; i++)
                 {
                     double g = gradients[i] / batchSize;
                     mRow[i] = Beta1 * mRow[i] + (1.0 - Beta1) * g;
@@ -50,13 +50,13 @@ public sealed class NnueAdam
 
                     double mHat = mRow[i] / correction1;
                     double vHat = vRow[i] / correction2;
-                    weights[i] -= learningRate * mHat / (Math.Sqrt(vHat) + Epsilon);
+                    weightRow[i] -= learningRate * mHat / (Math.Sqrt(vHat) + Epsilon);
                 }
 
             }
 
         }
 
-        net.ClipHiddenWeights(NnueConfig.HiddenWeightLimit);
+        weights.ClipHiddenWeights(NnueConfig.HiddenWeightLimit);
     }
 }

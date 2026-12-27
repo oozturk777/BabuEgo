@@ -27,7 +27,7 @@ public static class NnueEvalTest
             return;
         }
 
-        NnueNetwork trainerNet = NnueFile.Load(networkPath);
+        NnueWeights trainerWeights = NnueFile.Load(networkPath);
         NnueEval.Load(networkPath);
 
         var positions = new List<Pos>();
@@ -46,7 +46,7 @@ public static class NnueEvalTest
             var pos = new Pos(line.Split('|')[0].Trim());
             positions.Add(pos);
 
-            NnueMath.Forward(trainerNet, in position, out NnueForward forward);
+            NnueMath.Forward(in trainerWeights, in position, out NnueForward forward);
             double trainerCp = forward.Output * NnueConfig.OutputScale;
             double engineCp = NnueEval.Output(in pos) * NnueConfig.OutputScale;
             maxDifference = Math.Max(maxDifference, Math.Abs(trainerCp - engineCp));

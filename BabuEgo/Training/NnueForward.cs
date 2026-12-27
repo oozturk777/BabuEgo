@@ -1,6 +1,6 @@
 namespace BabuEgo;
 
-// The layer values of one position: NnueMath.Forward writes them (out), NnueMath.Backward reads
+// The layer values of one position: NnueMath.Forward writes them (out), NnueMath.CalcGrads reads
 // them (in). A struct with inline arrays: no heap objects, passed by reference, never copied.
 //
 // Every layer has a Sum (weighted sum + bias, before CReLU) and an Activated value

@@ -75,7 +75,7 @@ public static class NnueEval
     // Reads a YNN0 file; throws if the file is missing or does not fit this build
     public static void Load(string path)
     {
-        NnueNetwork trained = NnueFile.Load(path);
+        NnueWeights trained = NnueFile.Load(path);
 
         network = new Network
         {

@@ -2,12 +2,12 @@ namespace BabuEgo;
 
 // The floating point network on disk (the trainer's own format; the engine will get a quantized file):
 //   magic "YNN0", inputs, H1, H2, H3 (int32 each), then every parameter as a double,
-//   group after group in NnueNetwork.Groups() order, row after row.
+//   group after group in NnueWeights.Groups() order, row after row.
 public static class NnueFile
 {
     private const uint Magic = 0x304E4E59;   // "YNN0" in little-endian byte order
 
-    public static void Save(NnueNetwork net, string path)
+    public static void Save(in NnueWeights weights, string path)
     {
         // Write to a temporary file first: an interrupted save never leaves a broken network
         string temporary = path + ".tmp";
@@ -19,7 +19,7 @@ public static class NnueFile
             writer.Write(NnueConfig.H2);
             writer.Write(NnueConfig.H3);
 
-            foreach ((string _, double[][] rows) in net.Groups())
+            foreach ((string _, double[][] rows) in weights.Groups())
             {
                 foreach (double[] row in rows)
                 {
@@ -37,7 +37,7 @@ public static class NnueFile
         File.Move(temporary, path, overwrite: true);
     }
 
-    public static NnueNetwork Load(string path)
+    public static NnueWeights Load(string path)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
 
@@ -55,8 +55,8 @@ public static class NnueFile
             throw new InvalidDataException($"{path}: sizes {inputs}-{h1}-{h2}-{h3} do not match this build");
         }
 
-        var net = new NnueNetwork();
-        foreach ((string _, double[][] rows) in net.Groups())
+        var weights = new NnueWeights();
+        foreach ((string _, double[][] rows) in weights.Groups())
         {
             foreach (double[] row in rows)
             {
@@ -69,6 +69,6 @@ public static class NnueFile
 
         }
 
-        return net;
+        return weights;
     }
 }

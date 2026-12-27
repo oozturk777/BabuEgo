@@ -27,9 +27,9 @@ public static class NnueTrainer
         TrainingPosition[] validation = data.Validation;
         output($"info string nnuetrain train {train.Length} validation {validation.Length} batch {NnueConfig.BatchSize} lr {NnueConfig.LearningRate} K {NnueConfig.EvalK} lambda {NnueConfig.Lambda}");
 
-        var net = new NnueNetwork();
-        net.Randomize(seed);
-        var grad = new NnueGradients();
+        var weights = new NnueWeights();
+        weights.Randomize(seed);
+        var grad = new NnueWeights();   // the gradient of every weight, summed over a batch
         var adam = new NnueAdam();
         var random = new Random(seed + 1);
 
@@ -40,7 +40,7 @@ public static class NnueTrainer
         }
 
         double learningRate = NnueConfig.LearningRate;
-        double bestValidationLoss = ValidationLoss(net, validation);
+        double bestValidationLoss = ValidationLoss(in weights, validation);
         int epochsWithoutImprovement = 0;
         output($"info string nnuetrain epoch 0 validation loss {bestValidationLoss:F6}");
 
@@ -63,18 +63,17 @@ public static class NnueTrainer
                     TrainingPosition position = train[order[first + i]];
 
                     // 1. Forward: the network's prediction for this position (layer values and output into forward)
-                    NnueMath.Forward(net, in position, out NnueForward forward);
+                    NnueMath.Forward(in weights, in position, out NnueForward forward);
 
-                    // 2. Error: loss and d loss / d output of this position
+                    // 2. Error: the loss of this position
                     trainLoss += NnueMath.Loss(forward.Output, in position);
-                    double outputGradient = NnueMath.OutputGradient(forward.Output, in position);
 
-                    // 3. Backward: outputGradient back through the layers, every weight's share added to grad
-                    NnueMath.Backward(net, in position, in forward, outputGradient, grad);
+                    // 3. CalcGrads: the gradient of every weight for this position, added to grad
+                    NnueMath.CalcGrads(in weights, in position, in forward, ref grad);
                 }
 
                 // 4. Update: every weight one step against the batch's average gradient
-                adam.Step(net, grad, count, learningRate);
+                adam.Step(ref weights, in grad, count, learningRate);
 
                 if ((batch + 1) % ProgressBatches == 0)
                 {
@@ -86,17 +85,17 @@ public static class NnueTrainer
             }
 
             trainLoss /= Math.Max(train.Length, 1);
-            double validationLoss = ValidationLoss(net, validation);
+            double validationLoss = ValidationLoss(in weights, validation);
             watch.Stop();
 
-            NnueFile.Save(net, networkPath + LastSuffix);
+            NnueFile.Save(in weights, networkPath + LastSuffix);
 
             string note;
             if (validationLoss < bestValidationLoss)
             {
                 bestValidationLoss = validationLoss;
                 epochsWithoutImprovement = 0;
-                NnueFile.Save(net, networkPath);
+                NnueFile.Save(in weights, networkPath);
                 note = "best, saved";
             }
             else
@@ -119,12 +118,12 @@ public static class NnueTrainer
         output($"info string nnuetrain done, best validation loss {bestValidationLoss:F6}, network {networkPath}");
     }
 
-    private static double ValidationLoss(NnueNetwork net, TrainingPosition[] positions)
+    private static double ValidationLoss(in NnueWeights weights, TrainingPosition[] positions)
     {
         double loss = 0.0;
         foreach (TrainingPosition position in positions)
         {
-            NnueMath.Forward(net, in position, out NnueForward forward);
+            NnueMath.Forward(in weights, in position, out NnueForward forward);
             loss += NnueMath.Loss(forward.Output, in position);
         }
 
