@@ -2,6 +2,7 @@ namespace BabuEgo;
 
 // Evaluation without a network: material only. Where the pieces stand is not judged here:
 // that is what the engine's own network (NnueEval) learns from the engine's own games.
+// With a network the search does not come here: it calls NnueEval with its accumulators (Searcher.Evaluate).
 // The score is in centipawns, from the side to move's point of view
 // (positive = good for the side to move), as negamax expects.
 public static class Eval
@@ -20,11 +21,6 @@ public static class Eval
 
     public static int Evaluate(in Pos pos)
     {
-        if (NnueEval.IsLoaded)
-        {
-            return NnueEval.Evaluate(in pos);
-        }
-
         int score = Material(in pos);
         if (AddNoise)
         {
