@@ -36,7 +36,7 @@ public static class SEE
     {
         int from = move.From;
         int to = move.To;
-        int us = pos.SideToMove;
+        int color = pos.SideToMove;
         BitBoard occupied = pos.Occupied() ^ BitOps.SquareBB(from);
 
         // gain[d]: what the side making the d-th capture wins if the exchange ends after it
@@ -44,7 +44,7 @@ public static class SEE
 
         if (move.Flag == MoveFlag.EnPassant)
         {
-            occupied ^= BitOps.SquareBB(to + (us == Color.White ? -8 : 8));   // the captured pawn
+            occupied ^= BitOps.SquareBB(to + (color == Color.White ? -8 : 8));   // the captured pawn
             gain[0] = pieceValue[Piece.Pawn];
         }
         else
@@ -62,7 +62,7 @@ public static class SEE
         BitBoard diagonal = pos.Pieces(Piece.Bishop) | pos.Pieces(Piece.Queen);
         BitBoard straight = pos.Pieces(Piece.Rook) | pos.Pieces(Piece.Queen);
         BitBoard attackers = pos.AttackersTo(to, occupied) & occupied;
-        int side = us ^ 1;
+        int side = color ^ 1;
         int depth = 0;
 
         while (true)

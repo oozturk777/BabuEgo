@@ -15,14 +15,14 @@ public static class Perft
         MoveGen.GenerateAll(in pos, ref moves);
 
         long nodes = 0;
-        int us = pos.SideToMove;
+        int color = pos.SideToMove;
         for (int i = 0; i < moves.Count; i++)
         {
             Move move = moves[i];
-            if (pos.MakeMove(us, move, out UnmakeInfo undo))   // false: illegal, already taken back
+            if (pos.MakeMove(color, move, out UnmakeInfo undo))   // false: illegal, already taken back
             {
                 nodes += Count(ref pos, depth - 1);
-                pos.UnmakeMove(us, move, in undo);
+                pos.UnmakeMove(color, move, in undo);
             }
         }
         return nodes;
@@ -36,16 +36,16 @@ public static class Perft
         MoveGen.GenerateAll(in pos, ref moves);
 
         long total = 0;
-        int us = pos.SideToMove;
+        int color = pos.SideToMove;
         for (int i = 0; i < moves.Count; i++)
         {
             Move move = moves[i];
-            if (pos.MakeMove(us, move, out UnmakeInfo undo))
+            if (pos.MakeMove(color, move, out UnmakeInfo undo))
             {
                 long nodes = Count(ref pos, depth - 1);
                 Console.WriteLine($"{move.ToUci()}: {nodes}");
                 total += nodes;
-                pos.UnmakeMove(us, move, in undo);
+                pos.UnmakeMove(color, move, in undo);
             }
         }
         Console.WriteLine();

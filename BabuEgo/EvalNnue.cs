@@ -7,7 +7,7 @@ namespace BabuEgo;
 // Two ways to get the H1 accumulators:
 //   - Refresh: from scratch, from the pieces on the board (the search root),
 //   - Update:  from the parent's accumulator and the move (in the search, when an evaluation needs it).
-// The layers after H1 are the same for both (Forward(ref Accumulator, sideToMove)).
+// The layers after H1 are the same for both (Forward(color, ref Accumulator)).
 //
 // The vector loops are in SIMD (SSE2, 4 floats at a time).
 //
@@ -38,9 +38,9 @@ public static class EvalNnue
     }
 
     // Centipawns from the side to move's point of view, from ready accumulators
-    public static int Evaluate(ref Accumulator accumulator, int sideToMove)
+    public static int Evaluate(int color, ref Accumulator accumulator)
     {
-        int score = (int)MathF.Round(Forward(ref accumulator, sideToMove) * OutputScale);
+        int score = (int)MathF.Round(Forward(color, ref accumulator) * OutputScale);
         return Math.Clamp(score, -MaxEval, MaxEval);
     }
 
@@ -86,13 +86,13 @@ public static class EvalNnue
         }
     }
 
-    // Computes the child's sums: the parent's plus the move noted in the child (child.Move, played by child.Stm).
+    // Computes the child's sums: the parent's plus the move noted in the child (child.Move, played by child.Color).
     // Only the rows of the pieces that move change (at most 2 removed, 2 added). The parent must be ready.
     public static void Update(in Accumulator parent, ref Accumulator child)
     {
         Move move = child.Move;
-        int stm = child.Stm;
-        int notStm = stm ^ 1;
+        int color = child.Color;
+        int colorX = color ^ 1;
 
         // Copies all H1 sums (struct copy); the parent stays as it is
         child.White = parent.White;
@@ -106,32 +106,32 @@ public static class EvalNnue
 
         if (move.IsCapture)
         {
-            SubPiece(ref child, notStm, move.CapturedPiece, Pos.CapturedSquare(move, stm));
+            SubPiece(ref child, colorX, move.CapturedPiece, Pos.CapturedSquare(move, color));
         }
 
-        SubPiece(ref child, stm, move.MovingPiece, move.From);
+        SubPiece(ref child, color, move.MovingPiece, move.From);
 
         if (move.IsPromotion)
         {
-            AddPiece(ref child, stm, move.PromotionPiece, move.To);
+            AddPiece(ref child, color, move.PromotionPiece, move.To);
         }
         else
         {
-            AddPiece(ref child, stm, move.MovingPiece, move.To);
+            AddPiece(ref child, color, move.MovingPiece, move.To);
         }
 
         if (move.Flag == MoveFlag.ShortCastle || move.Flag == MoveFlag.LongCastle)
         {
             Pos.CastlingRookSquares(move.To, out int rookFrom, out int rookTo);
-            SubPiece(ref child, stm, Piece.Rook, rookFrom);
-            AddPiece(ref child, stm, Piece.Rook, rookTo);
+            SubPiece(ref child, color, Piece.Rook, rookFrom);
+            AddPiece(ref child, color, Piece.Rook, rookTo);
         }
 
     }
 
     // The layers after H1: CReLU, H2 (stm / notStm weights), H3, output.
     // The raw network output: × OutputScale = centipawns
-    public static float Forward(ref Accumulator accumulator, int sideToMove)
+    public static float Forward(int color, ref Accumulator accumulator)
     {
         // Structs: they live on the stack, nothing is allocated
         var h1StmActivated = new InlineArrayNnueH1<float>();
@@ -140,7 +140,7 @@ public static class EvalNnue
         var h3Activated = new InlineArrayNnueH3<float>();
 
         // H1 activation: the side to move's accumulator meets H2WeightsStm, the other one H2WeightsNotStm
-        if (sideToMove == Color.White)
+        if (color == Color.White)
         {
             SIMD.CReLU(accumulator.White, h1StmActivated);
             SIMD.CReLU(accumulator.Black, h1NotStmActivated);

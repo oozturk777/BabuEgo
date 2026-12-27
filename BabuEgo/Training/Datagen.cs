@@ -86,13 +86,13 @@ public static class Datagen
 
         for (int ply = 0; ; ply++)
         {
-            int us = pos.SideToMove;
-            bool inCheck = pos.InCheck(us);
+            int color = pos.SideToMove;
+            bool inCheck = pos.InCheck(color);
 
             if (LegalMoveCount(ref pos) == 0)
             {
                 // Checkmate: the side to move lost. Stalemate: draw.
-                whiteResult = inCheck ? (us == Color.White ? 0.0 : 1.0) : 0.5;
+                whiteResult = inCheck ? (color == Color.White ? 0.0 : 1.0) : 0.5;
                 CountEnding(inCheck ? "mate" : "stalemate");
                 break;
             }
@@ -108,7 +108,7 @@ public static class Datagen
             searcher.StopRequested = false;   // the node limit of the previous search set it
             Move best = searcher.Think(ref pos, in limits, keys);
             int score = searcher.LastScore;
-            int whiteScore = us == Color.White ? score : -score;
+            int whiteScore = color == Color.White ? score : -score;
 
             if (ply == 0 && Math.Abs(score) > OpeningMaxScore)
             {
@@ -145,7 +145,7 @@ public static class Datagen
                 records.Add((pos.ToFen(), whiteScore));
             }
 
-            if (best == Move.None || !pos.MakeMove(us, best, out _))
+            if (best == Move.None || !pos.MakeMove(color, best, out _))
             {
                 return 0;   // should not happen: the search always gives a legal move here
             }

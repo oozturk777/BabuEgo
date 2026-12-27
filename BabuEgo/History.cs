@@ -35,9 +35,9 @@ public sealed class History
     // the move one ply earlier (previous1, played by the opponent) and two plies earlier (previous2, our own)
     public int QuietScore(int color, Move move, Move previous1, Move previous2)
     {
-        int them = color ^ 1;
+        int colorX = color ^ 1;
         return Quiet.GetScore(color, move)
-             + Continuation.GetScore(them, previous1, color, move)
+             + Continuation.GetScore(colorX, previous1, color, move)
              + Continuation.GetScore(color, previous2, color, move);
     }
 
@@ -48,22 +48,22 @@ public sealed class History
     public void UpdateQuiet(Move move, int color, int depth, int ply, ref MoveList quietsTried,
                             Move previous1, Move previous2)
     {
-        int them = color ^ 1;
+        int colorX = color ^ 1;
 
         Killers.Add(ply, move);
-        CounterMoves.SetMove(them, previous1, move);
+        CounterMoves.SetMove(colorX, previous1, move);
 
         int amount = Bonus(depth);
 
         Quiet.AddBonus(color, move, amount);
-        Continuation.AddBonus(them, previous1, color, move, amount);
+        Continuation.AddBonus(colorX, previous1, color, move, amount);
         Continuation.AddBonus(color, previous2, color, move, amount);
 
         for (int i = 0; i < quietsTried.Count; i++)
         {
             Move tried = quietsTried[i];
             Quiet.AddPenalty(color, tried, amount);
-            Continuation.AddPenalty(them, previous1, color, tried, amount);
+            Continuation.AddPenalty(colorX, previous1, color, tried, amount);
             Continuation.AddPenalty(color, previous2, color, tried, amount);
         }
     }

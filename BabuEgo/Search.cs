@@ -247,7 +247,7 @@ public sealed class Searcher
 
         while (true)
         {
-            int score = Search(ref pos, depth, 0, alpha, beta, ref rootPv, true);
+            int score = Search(pos.SideToMove, ref pos, depth, 0, alpha, beta, ref rootPv, true);
             if (stop)
             {
                 // A stopped root keeps in rootPv only moves whose search finished and raised alpha
@@ -287,10 +287,14 @@ public sealed class Searcher
     }
 
     // Alpha-beta in negamax form (fail-soft). Score is from the side to move's point of view.
+    // 'color': the side to move in 'pos'.
     // 'pv' receives the best line from this position (empty if no move raised alpha).
     // 'allowNull': false right after a null move (no two passes in a row).
-    private int Search(ref Pos pos, int depth, int ply, int alpha, int beta, ref PvPath pv, bool allowNull)
+    private int Search(int color, ref Pos pos, int depth, int ply, int alpha, int beta, ref PvPath pv, bool allowNull)
     {
+        Debug.Assert(color == pos.SideToMove, "Search: wrong side to move");
+
+        int colorX = color ^ 1;
         pv.Clear();
 
         // A position seen before on the way here: the side that wants a draw can repeat it again.
@@ -301,8 +305,7 @@ public sealed class Searcher
             return DrawScore(ply);
         }
 
-        int us = pos.SideToMove;
-        bool inCheck = pos.InCheck(us);
+        bool inCheck = pos.InCheck(color);
         if (inCheck)
         {
             depth++;   // check extension: never drop into quiescence while in check
@@ -310,7 +313,7 @@ public sealed class Searcher
 
         if (depth <= 0)
         {
-            return Quiescence(ref pos, ply, alpha, beta, ref pv);
+            return Quiescence(color, ref pos, ply, alpha, beta, ref pv);
         }
 
         if (CheckStop())
@@ -325,7 +328,7 @@ public sealed class Searcher
 
         if (ply >= MaxPly - 1)
         {
-            return Eval.Evaluate(in pos, accumulators, ply);
+            return Eval.Evaluate(color, in pos, accumulators, ply);
         }
 
         // Transposition table: a deep enough result of this position can end the search here
@@ -353,7 +356,7 @@ public sealed class Searcher
         bool pvNode = beta - alpha > 1;   // a full window: this node can be on the PV
 
         // Static evaluation, for the pruning decisions below (not used in check: there is no "stand still")
-        int staticEval = inCheck ? NoStaticEval : Eval.Evaluate(in pos, accumulators, ply);
+        int staticEval = inCheck ? NoStaticEval : Eval.Evaluate(color, in pos, accumulators, ply);
         Item(ply).StaticEval = staticEval;
         bool improving = !inCheck && staticEval > Item(ply - 2).StaticEval;
 
@@ -373,14 +376,14 @@ public sealed class Searcher
         // Not in check (passing would be illegal), not without pieces (zugzwang),
         // not when we are already below beta, never twice in a row.
         if (allowNull && ply > 0 && !inCheck && depth >= NullMoveMinDepth
-            && pos.HasNonPawnMaterial(us)
+            && pos.HasNonPawnMaterial(color)
             && staticEval >= beta)
         {
             Item(ply).Move = Move.None;   // the child has no previous move to answer
-            pos.MakeNullMove(us, ref accumulators[ply + 1], out UnmakeInfo nullUndo);
+            pos.MakeNullMove(color, ref accumulators[ply + 1], out UnmakeInfo nullUndo);
 
-            int nullScore = -Search(ref pos, depth - 1 - NullMoveReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
-            pos.UnmakeNullMove(us, in nullUndo);
+            int nullScore = -Search(colorX, ref pos, depth - 1 - NullMoveReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
+            pos.UnmakeNullMove(color, in nullUndo);
 
             if (stop)
             {
@@ -404,7 +407,7 @@ public sealed class Searcher
         Move previous2 = Item(ply - 2).Move;
 
         // The quiet move that last refuted the opponent's move
-        Move counterMove = history.CounterMoves.GetMove(us ^ 1, previous1);
+        Move counterMove = history.CounterMoves.GetMove(colorX, previous1);
 
         var picker = new MovePicker(ttMove, PvMoveAt(ply), killer1, killer2, counterMove, history,
                                     previous1, previous2, noisyOnly: false);
@@ -448,18 +451,18 @@ public sealed class Searcher
                 seePrune = see < threshold;
             }
 
-            if (!pos.MakeMove(us, move, ref accumulators[ply + 1], out UnmakeInfo undo))
+            if (!pos.MakeMove(color, move, ref accumulators[ply + 1], out UnmakeInfo undo))
             {
                 continue;   // illegal: own king left in check (already taken back)
             }
 
             legalMoves++;
 
-            bool givesCheck = pos.InCheck(pos.SideToMove);
+            bool givesCheck = pos.InCheck(colorX);
 
             if (seePrune && !givesCheck)
             {
-                pos.UnmakeMove(us, move, in undo);
+                pos.UnmakeMove(color, move, in undo);
                 continue;
             }
 
@@ -467,7 +470,7 @@ public sealed class Searcher
             // a searched move gives the node a real score)
             if (futile && legalMoves > 1 && quiet && !givesCheck)
             {
-                pos.UnmakeMove(us, move, in undo);
+                pos.UnmakeMove(color, move, in undo);
                 continue;
             }
 
@@ -477,7 +480,7 @@ public sealed class Searcher
                 quietMoves++;
                 if (lmpNode && quietMoves > lmpLimit && legalMoves > 1 && !givesCheck)
                 {
-                    pos.UnmakeMove(us, move, in undo);
+                    pos.UnmakeMove(color, move, in undo);
                     continue;
                 }
             }
@@ -497,7 +500,7 @@ public sealed class Searcher
                 && quiet && !givesCheck
                 && move != killer1 && move != killer2 && move != counterMove)
             {
-                int historyScore = history.QuietScore(us, move, previous1, previous2);
+                int historyScore = history.QuietScore(color, move, previous1, previous2);
                 reduction = LMR.Reduction(depth, legalMoves, pvNode) - LMR.HistoryAdjustment(historyScore);
                 if (!improving)
                 {
@@ -521,27 +524,27 @@ public sealed class Searcher
             // (cheaper: many more cutoffs). If it is better after all, it is searched again.
             if (legalMoves == 1)
             {
-                score = -Search(ref pos, newDepth, ply + 1, -beta, -alpha, ref childPv, true);
+                score = -Search(colorX, ref pos, newDepth, ply + 1, -beta, -alpha, ref childPv, true);
             }
             else
             {
                 // Zero window, reduced if LMR applies
-                score = -Search(ref pos, newDepth - reduction, ply + 1, -alpha - 1, -alpha, ref childPv, true);
+                score = -Search(colorX, ref pos, newDepth - reduction, ply + 1, -alpha - 1, -alpha, ref childPv, true);
 
                 // A reduced move beat alpha: zero window again, at full depth
                 if (score > alpha && reduction > 0)
                 {
-                    score = -Search(ref pos, newDepth, ply + 1, -alpha - 1, -alpha, ref childPv, true);
+                    score = -Search(colorX, ref pos, newDepth, ply + 1, -alpha - 1, -alpha, ref childPv, true);
                 }
 
                 // Better than alpha and the window is wider (PV node): the exact score needs the full window
                 if (score > alpha && score < beta)
                 {
-                    score = -Search(ref pos, newDepth, ply + 1, -beta, -alpha, ref childPv, true);
+                    score = -Search(colorX, ref pos, newDepth, ply + 1, -beta, -alpha, ref childPv, true);
                 }
             }
 
-            pos.UnmakeMove(us, move, in undo);
+            pos.UnmakeMove(color, move, in undo);
 
             if (stop)
             {
@@ -560,7 +563,7 @@ public sealed class Searcher
                     {
                         if (quiet)
                         {
-                            history.UpdateQuiet(move, us, depth, ply, ref quietsTried, previous1, previous2);
+                            history.UpdateQuiet(move, color, depth, ply, ref quietsTried, previous1, previous2);
                         }
 
                         break;   // beta cutoff: the opponent will avoid this line
@@ -592,8 +595,11 @@ public sealed class Searcher
     // Searches only noisy moves (captures, promotions) until the position is quiet,
     // so the evaluation is never taken in the middle of an exchange.
     // In check all moves are searched (no stand pat): a check must be answered.
-    private int Quiescence(ref Pos pos, int ply, int alpha, int beta, ref PvPath pv)
+    private int Quiescence(int color, ref Pos pos, int ply, int alpha, int beta, ref PvPath pv)
     {
+        Debug.Assert(color == pos.SideToMove, "Quiescence: wrong side to move");
+
+        int colorX = color ^ 1;
         pv.Clear();
 
         if (CheckStop())
@@ -603,7 +609,7 @@ public sealed class Searcher
 
         if (ply >= MaxPly - 1)
         {
-            return Eval.Evaluate(in pos, accumulators, ply);
+            return Eval.Evaluate(color, in pos, accumulators, ply);
         }
 
         // Transposition table: any stored result of this position is deep enough here
@@ -621,8 +627,7 @@ public sealed class Searcher
         }
 
         int originalAlpha = alpha;
-        int us = pos.SideToMove;
-        bool inCheck = pos.InCheck(us);
+        bool inCheck = pos.InCheck(color);
         int bestScore;
 
         if (inCheck)
@@ -632,7 +637,7 @@ public sealed class Searcher
         else
         {
             // Stand pat: the side to move may also decline all captures
-            int standPat = Eval.Evaluate(in pos, accumulators, ply);
+            int standPat = Eval.Evaluate(color, in pos, accumulators, ply);
             if (standPat >= beta)
             {
                 ttable.Store(pos.HashKey, 0, ScoreToTT(standPat, ply), QuiescenceDepth, Bound.Lower);
@@ -665,15 +670,15 @@ public sealed class Searcher
                 break;
             }
 
-            if (!pos.MakeMove(us, move, ref accumulators[ply + 1], out UnmakeInfo undo))
+            if (!pos.MakeMove(color, move, ref accumulators[ply + 1], out UnmakeInfo undo))
             {
                 continue;   // illegal
             }
 
             legalMoves++;
 
-            int score = -Quiescence(ref pos, ply + 1, -beta, -alpha, ref childPv);
-            pos.UnmakeMove(us, move, in undo);
+            int score = -Quiescence(colorX, ref pos, ply + 1, -beta, -alpha, ref childPv);
+            pos.UnmakeMove(color, move, in undo);
 
             if (stop)
             {

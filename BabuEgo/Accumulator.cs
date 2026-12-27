@@ -14,12 +14,12 @@ public struct Accumulator
 
     public bool IsReady;   // false: the sums do not contain Move yet
     public Move Move;      // the move that led from the parent to this position (Move.None: null move)
-    public int Stm;         // the side that made it
+    public int Color;      // the side that made it
 
-    public void SetPending(int stm, Move move)
+    public void SetPending(int color, Move move)
     {
         IsReady = false;
         Move = move;
-        Stm = stm;
+        Color = color;
     }
 }

@@ -18,22 +18,23 @@ public static class Eval
     public static ulong NoiseSeed;
     private const int NoiseRange = 20;
 
+    // 'color': the side to move in 'pos'.
     // 'accumulators': the network's, one per ply of the search; 'pos' is the position at 'ply'
-    public static int Evaluate(in Pos pos, Accumulator[] accumulators, int ply)
+    public static int Evaluate(int color, in Pos pos, Accumulator[] accumulators, int ply)
     {
         if (EvalNnue.IsLoaded)
         {
             EvalNnue.ApplyChanges(accumulators, ply);
-            return EvalNnue.Evaluate(ref accumulators[ply], pos.SideToMove);
+            return EvalNnue.Evaluate(color, ref accumulators[ply]);
         }
 
-        return EvaluateMaterial(in pos);
+        return EvaluateMaterial(color, in pos);
     }
 
     // Without a network: material, plus the noise of datagen generation 0
-    private static int EvaluateMaterial(in Pos pos)
+    private static int EvaluateMaterial(int color, in Pos pos)
     {
-        int score = Material(in pos);
+        int score = Material(color, in pos);
         if (AddNoise)
         {
             score += Noise(pos.HashKey);
@@ -43,7 +44,7 @@ public static class Eval
     }
 
     // Material balance from the side to move's point of view
-    private static int Material(in Pos pos)
+    private static int Material(int color, in Pos pos)
     {
         int white = 0;
         for (int piece = Piece.Pawn; piece < Piece.King; piece++)
@@ -52,7 +53,7 @@ public static class Eval
             white += count * PieceValue[piece];
         }
 
-        return pos.SideToMove == Color.White ? white : -white;
+        return color == Color.White ? white : -white;
     }
 
     // -NoiseRange .. +NoiseRange, spread evenly (golden-ratio multiplier mixes the bits of the key)

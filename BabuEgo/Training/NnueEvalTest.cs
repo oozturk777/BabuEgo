@@ -104,7 +104,7 @@ public static class NnueEvalTest
     {
         var accumulator = new Accumulator();
         EvalNnue.Refresh(in pos, ref accumulator);
-        return EvalNnue.Evaluate(ref accumulator, pos.SideToMove);
+        return EvalNnue.Evaluate(pos.SideToMove, ref accumulator);
     }
 
     // The raw network output, accumulators computed from scratch
@@ -112,7 +112,7 @@ public static class NnueEvalTest
     {
         var accumulator = new Accumulator();
         EvalNnue.Refresh(in pos, ref accumulator);
-        return EvalNnue.Forward(ref accumulator, pos.SideToMove);
+        return EvalNnue.Forward(pos.SideToMove, ref accumulator);
     }
 
     // Updated accumulators against accumulators from scratch, after one move and after a reply
@@ -128,11 +128,11 @@ public static class NnueEvalTest
         void Compare(ref Accumulator updated, in Pos position)
         {
             checkedPositions++;
-            double updatedCp = EvalNnue.Forward(ref updated, position.SideToMove) * NnueConfig.OutputScale;
+            double updatedCp = EvalNnue.Forward(position.SideToMove, ref updated) * NnueConfig.OutputScale;
             double scratchCp = ForwardFromScratch(in position) * NnueConfig.OutputScale;
             maxDifference = Math.Max(maxDifference, Math.Abs(updatedCp - scratchCp));
 
-            if (EvalNnue.Evaluate(ref updated, position.SideToMove) != EvaluateFromScratch(in position))
+            if (EvalNnue.Evaluate(position.SideToMove, ref updated) != EvaluateFromScratch(in position))
             {
                 roundedDifferent++;
                 if (roundedDifferent <= MaxReportedErrors)
@@ -151,10 +151,10 @@ public static class NnueEvalTest
 
             var moves = new MoveList();
             MoveGen.GenerateAll(in pos, ref moves);
-            int us = pos.SideToMove;
+            int color = pos.SideToMove;
             for (int m = 0; m < moves.Count; m++)
             {
-                if (!pos.MakeMove(us, moves[m], ref child, out UnmakeInfo undo))
+                if (!pos.MakeMove(color, moves[m], ref child, out UnmakeInfo undo))
                 {
                     continue;
                 }
@@ -166,22 +166,22 @@ public static class NnueEvalTest
                 {
                     var replies = new MoveList();
                     MoveGen.GenerateAll(in pos, ref replies);
-                    int them = pos.SideToMove;
+                    int colorX = pos.SideToMove;
                     for (int r = 0; r < replies.Count; r++)
                     {
-                        if (!pos.MakeMove(them, replies[r], ref grandchild, out UnmakeInfo replyUndo))
+                        if (!pos.MakeMove(colorX, replies[r], ref grandchild, out UnmakeInfo replyUndo))
                         {
                             continue;
                         }
 
                         EvalNnue.Update(in child, ref grandchild);
                         Compare(ref grandchild, in pos);
-                        pos.UnmakeMove(them, replies[r], in replyUndo);
+                        pos.UnmakeMove(colorX, replies[r], in replyUndo);
                     }
 
                 }
 
-                pos.UnmakeMove(us, moves[m], in undo);
+                pos.UnmakeMove(color, moves[m], in undo);
             }
 
         }

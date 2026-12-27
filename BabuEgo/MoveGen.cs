@@ -43,16 +43,16 @@ public static class MoveGen
     // the from square is then to - offset.
     private static void GeneratePawnNoisy(in Pos pos, ref MoveList list)
     {
-        int us = pos.SideToMove;
-        int them = us ^ 1;
-        int up = us == Color.White ? 8 : -8;
-        BitBoard pawns = pos.Pieces(us, Piece.Pawn);
-        BitBoard enemies = pos.ColorPieces(them);
-        BitBoard promotionRank = us == Color.White ? BitOps.Rank8 : BitOps.Rank1;
+        int color = pos.SideToMove;
+        int colorX = color ^ 1;
+        int up = color == Color.White ? 8 : -8;
+        BitBoard pawns = pos.Pieces(color, Piece.Pawn);
+        BitBoard enemies = pos.ColorPieces(colorX);
+        BitBoard promotionRank = color == Color.White ? BitOps.Rank8 : BitOps.Rank1;
 
         // Captures towards the a-file (west) and the h-file (east)
-        BitBoard captureWest = (us == Color.White ? BitOps.NorthWest(pawns) : BitOps.SouthWest(pawns)) & enemies;
-        BitBoard captureEast = (us == Color.White ? BitOps.NorthEast(pawns) : BitOps.SouthEast(pawns)) & enemies;
+        BitBoard captureWest = (color == Color.White ? BitOps.NorthWest(pawns) : BitOps.SouthWest(pawns)) & enemies;
+        BitBoard captureEast = (color == Color.White ? BitOps.NorthEast(pawns) : BitOps.SouthEast(pawns)) & enemies;
         AddPawnCaptures(in pos, ref list, captureWest, up - 1, promotionRank);
         AddPawnCaptures(in pos, ref list, captureEast, up + 1, promotionRank);
 
@@ -68,7 +68,7 @@ public static class MoveGen
         int epSquare = pos.EPSquare;
         if (epSquare != Square.None)
         {
-            BitBoard attackers = Attacks.Pawn(them, epSquare) & pawns;
+            BitBoard attackers = Attacks.Pawn(colorX, epSquare) & pawns;
             while (attackers != 0)
             {
                 int from = BitOps.PopLsb(ref attackers);
@@ -79,12 +79,12 @@ public static class MoveGen
 
     private static void GeneratePawnQuiet(in Pos pos, ref MoveList list)
     {
-        int us = pos.SideToMove;
-        int up = us == Color.White ? 8 : -8;
-        BitBoard pawns = pos.Pieces(us, Piece.Pawn);
+        int color = pos.SideToMove;
+        int up = color == Color.White ? 8 : -8;
+        BitBoard pawns = pos.Pieces(color, Piece.Pawn);
         BitBoard empty = ~pos.Occupied();
-        BitBoard promotionRank = us == Color.White ? BitOps.Rank8 : BitOps.Rank1;
-        BitBoard doublePushRank = us == Color.White ? BitOps.Rank4 : BitOps.Rank5;   // target rank
+        BitBoard promotionRank = color == Color.White ? BitOps.Rank8 : BitOps.Rank1;
+        BitBoard doublePushRank = color == Color.White ? BitOps.Rank4 : BitOps.Rank5;   // target rank
 
         BitBoard singlePushes = Shift(pawns, up) & empty;
         BitBoard doublePushes = Shift(singlePushes, up) & empty & doublePushRank;
@@ -140,38 +140,38 @@ public static class MoveGen
     // 'targets' = enemy pieces (noisy) or empty squares (quiet)
     private static void GeneratePieceMoves(in Pos pos, ref MoveList list, BitBoard targets)
     {
-        int us = pos.SideToMove;
+        int color = pos.SideToMove;
         BitBoard occupied = pos.Occupied();
 
-        BitBoard knights = pos.Pieces(us, Piece.Knight);
+        BitBoard knights = pos.Pieces(color, Piece.Knight);
         while (knights != 0)
         {
             int from = BitOps.PopLsb(ref knights);
             AddMoves(in pos, ref list, from, Piece.Knight, Attacks.Knight(from) & targets);
         }
 
-        BitBoard bishops = pos.Pieces(us, Piece.Bishop);
+        BitBoard bishops = pos.Pieces(color, Piece.Bishop);
         while (bishops != 0)
         {
             int from = BitOps.PopLsb(ref bishops);
             AddMoves(in pos, ref list, from, Piece.Bishop, Attacks.Bishop(from, occupied) & targets);
         }
 
-        BitBoard rooks = pos.Pieces(us, Piece.Rook);
+        BitBoard rooks = pos.Pieces(color, Piece.Rook);
         while (rooks != 0)
         {
             int from = BitOps.PopLsb(ref rooks);
             AddMoves(in pos, ref list, from, Piece.Rook, Attacks.Rook(from, occupied) & targets);
         }
 
-        BitBoard queens = pos.Pieces(us, Piece.Queen);
+        BitBoard queens = pos.Pieces(color, Piece.Queen);
         while (queens != 0)
         {
             int from = BitOps.PopLsb(ref queens);
             AddMoves(in pos, ref list, from, Piece.Queen, Attacks.Queen(from, occupied) & targets);
         }
 
-        int king = pos.KingSquare(us);
+        int king = pos.KingSquare(color);
         if (king != Square.None)
         {
             AddMoves(in pos, ref list, king, Piece.King, Attacks.King(king) & targets);
@@ -192,15 +192,15 @@ public static class MoveGen
 
     private static void GenerateCastling(in Pos pos, ref MoveList list)
     {
-        int us = pos.SideToMove;
-        int kingFrom = us == Color.White ? Square.E1 : Square.E8;
+        int color = pos.SideToMove;
+        int kingFrom = color == Color.White ? Square.E1 : Square.E8;
 
-        if (CanCastle(in pos, us, shortSide: true))
+        if (CanCastle(in pos, color, shortSide: true))
         {
             list.Add(new Move(kingFrom, kingFrom + 2, Piece.King, flag: MoveFlag.ShortCastle));
         }
 
-        if (CanCastle(in pos, us, shortSide: false))
+        if (CanCastle(in pos, color, shortSide: false))
         {
             list.Add(new Move(kingFrom, kingFrom - 2, Piece.King, flag: MoveFlag.LongCastle));
         }
@@ -210,11 +210,11 @@ public static class MoveGen
     // and the square the king passes over not attacked. The target square is
     // checked by the caller (InCheck after MakeMove), like every other move.
     // (The right implies king and rook on their start squares: see Pos.RemoveImpossibleRights.)
-    private static bool CanCastle(in Pos pos, int us, bool shortSide)
+    private static bool CanCastle(in Pos pos, int color, bool shortSide)
     {
-        int them = us ^ 1;
-        int kingFrom = us == Color.White ? Square.E1 : Square.E8;
-        int right = us == Color.White
+        int colorX = color ^ 1;
+        int kingFrom = color == Color.White ? Square.E1 : Square.E8;
+        int right = color == Color.White
             ? (shortSide ? Castling.WhiteShortCastle : Castling.WhiteLongCastle)
             : (shortSide ? Castling.BlackShortCastle : Castling.BlackLongCastle);
 
@@ -230,8 +230,8 @@ public static class MoveGen
         int passed = shortSide ? kingFrom + 1 : kingFrom - 1;
 
         return (pos.Occupied() & between) == 0
-            && !pos.IsSquareAttackedBy(them, kingFrom)
-            && !pos.IsSquareAttackedBy(them, passed);
+            && !pos.IsSquareAttackedBy(colorX, kingFrom)
+            && !pos.IsSquareAttackedBy(colorX, passed);
     }
 
     // --- Single move checks (staged move generation) ---
@@ -246,9 +246,9 @@ public static class MoveGen
         int from = key & 0x3F;
         int to = (key >> 6) & 0x3F;
         int promoted = (key >> 12) & 7;
-        int us = pos.SideToMove;
+        int color = pos.SideToMove;
 
-        if (pos.ColorAt(from) != us)
+        if (pos.ColorAt(from) != color)
         {
             return Move.None;
         }
@@ -297,8 +297,8 @@ public static class MoveGen
             return false;
         }
 
-        int us = pos.SideToMove;
-        int them = us ^ 1;
+        int color = pos.SideToMove;
+        int colorX = color ^ 1;
         int from = move.From;
         int to = move.To;
         int piece = move.MovingPiece;
@@ -308,7 +308,7 @@ public static class MoveGen
         BitBoard occupied = pos.Occupied();
 
         // Our piece of this type on 'from'
-        if (pos.ColorAt(from) != us || pos.PieceAt(from) != piece)
+        if (pos.ColorAt(from) != color || pos.PieceAt(from) != piece)
         {
             return false;
         }
@@ -320,7 +320,7 @@ public static class MoveGen
                 && to == pos.EPSquare
                 && captured == Piece.Pawn
                 && promoted == Piece.None
-                && BitOps.IsSet(Attacks.Pawn(us, from), to);
+                && BitOps.IsSet(Attacks.Pawn(color, from), to);
         }
 
         // The captured piece must be what stands on 'to', and an enemy
@@ -329,15 +329,15 @@ public static class MoveGen
             return false;
         }
 
-        if (captured != Piece.None && pos.ColorAt(to) != them)
+        if (captured != Piece.None && pos.ColorAt(to) != colorX)
         {
             return false;
         }
 
         if (piece == Piece.Pawn)
         {
-            int up = us == Color.White ? 8 : -8;
-            BitBoard promotionRank = us == Color.White ? BitOps.Rank8 : BitOps.Rank1;
+            int up = color == Color.White ? 8 : -8;
+            BitBoard promotionRank = color == Color.White ? BitOps.Rank8 : BitOps.Rank1;
             bool promotes = BitOps.IsSet(promotionRank, to);
 
             if (promotes ? promoted < Piece.Knight || promoted > Piece.Queen : promoted != Piece.None)
@@ -347,7 +347,7 @@ public static class MoveGen
 
             if (flag == MoveFlag.DoublePawnPush)
             {
-                int startRank = us == Color.White ? 1 : 6;
+                int startRank = color == Color.White ? 1 : 6;
                 return captured == Piece.None
                     && Square.Rank(from) == startRank
                     && to == from + 2 * up
@@ -361,7 +361,7 @@ public static class MoveGen
 
             return captured == Piece.None
                 ? to == from + up                                  // push onto an empty square
-                : BitOps.IsSet(Attacks.Pawn(us, from), to);       // diagonal capture
+                : BitOps.IsSet(Attacks.Pawn(color, from), to);       // diagonal capture
         }
 
         if (promoted != Piece.None)
@@ -371,12 +371,12 @@ public static class MoveGen
 
         if (flag == MoveFlag.ShortCastle || flag == MoveFlag.LongCastle)
         {
-            int kingFrom = us == Color.White ? Square.E1 : Square.E8;
+            int kingFrom = color == Color.White ? Square.E1 : Square.E8;
             bool shortSide = flag == MoveFlag.ShortCastle;
             return piece == Piece.King
                 && from == kingFrom
                 && to == (shortSide ? kingFrom + 2 : kingFrom - 2)
-                && CanCastle(in pos, us, shortSide);
+                && CanCastle(in pos, color, shortSide);
         }
 
         if (flag != MoveFlag.Normal)
