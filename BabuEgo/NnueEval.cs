@@ -16,7 +16,7 @@ public struct NnueAccumulator
 
 // The engine's own network, evaluated in float (design: docs/NNUE.md).
 // Loaded from the trainer's "YNN0" file (UCI option EvalFile); without a network the engine
-// uses the hand-made evaluation.
+// uses material only (Eval).
 //
 // Two ways to get the H1 accumulators:
 //   - Refresh: from scratch, from the pieces on the board (the search root, and Evaluate(in Pos)),

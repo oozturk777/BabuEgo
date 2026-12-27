@@ -167,8 +167,8 @@ public sealed class Searcher
         hardNodeLimit = limits.Nodes > 0 ? limits.Nodes * NodeHardFactor : long.MaxValue;
         LastScore = 0;
 
-        // The network, unless datagen asks for the material-only evaluation (Eval.Evaluate decides the same way)
-        useNnue = NnueEval.IsLoaded && !Eval.MaterialOnly;
+        // With a network its accumulators are kept up to date during the search
+        useNnue = NnueEval.IsLoaded;
         if (useNnue)
         {
             NnueEval.Refresh(in pos, ref accumulators[0]);
@@ -288,7 +288,7 @@ public sealed class Searcher
     }
 
     // Static evaluation of the position at 'ply': with a network from that ply's accumulator,
-    // otherwise the hand-made evaluation
+    // otherwise material only
     private int Evaluate(in Pos pos, int ply)
     {
         if (useNnue)

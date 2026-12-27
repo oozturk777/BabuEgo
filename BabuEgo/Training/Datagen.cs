@@ -39,9 +39,9 @@ public static class Datagen
 
     public static void Run(string path, int games, long nodes, int seed, Action<string> output)
     {
-        // Generation 0 (no network loaded): material only, the network learns everything but the piece values.
+        // Generation 0 (no network loaded): material plus a little noise, the network learns everything but the piece values.
         // Later generations: the loaded network evaluates (UCI option EvalFile), the search improves on it.
-        Eval.MaterialOnly = !NnueEval.IsLoaded;
+        Eval.AddNoise = !NnueEval.IsLoaded;
 
         var ttable = new TTable(TTable.DefaultMB);
         var searcher = new Searcher(_ => { }, ttable) { Contempt = Contempt };

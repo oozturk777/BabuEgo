@@ -56,7 +56,7 @@ public sealed class Engine
     }
 
     // "setoption name EvalFile value <file>": loads the network; an empty value or "<empty>"
-    // goes back to the hand-made evaluation. The table is cleared: its scores came from the other evaluation.
+    // goes back to the material-only evaluation. The table is cleared: its scores came from the other evaluation.
     public void SetEvalFile(string path)
     {
         Stop();
@@ -65,7 +65,7 @@ public sealed class Engine
         if (path.Length == 0 || path == "<empty>")
         {
             NnueEval.Unload();
-            output("info string EvalFile none: hand-made evaluation");
+            output("info string EvalFile none: material-only evaluation");
             return;
         }
 
@@ -77,7 +77,7 @@ public sealed class Engine
         catch (Exception e)
         {
             NnueEval.Unload();
-            output($"info string EvalFile {path} not loaded ({e.Message}): hand-made evaluation");
+            output($"info string EvalFile {path} not loaded ({e.Message}): material-only evaluation");
         }
 
     }
@@ -205,7 +205,7 @@ public sealed class Engine
     }
 
     // "nnueevaltest <network> <data> [positions]": the engine's network against the trainer. Waits until it is done.
-    // Leaves the hand-made evaluation active afterwards (EvalFile has to be set again).
+    // Leaves the material-only evaluation active afterwards (EvalFile has to be set again).
     public void NnueEvalTest(string networkPath, string dataPath, int positions)
     {
         Stop();

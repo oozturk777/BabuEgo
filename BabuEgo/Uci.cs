@@ -7,7 +7,7 @@ namespace BabuEgo;
 public static class Uci
 {
     public const string Name = "BabuEgo";
-    public const string Version = "0008";   // 0001, 0002, ...: same number as the git tag and the build folder; "-dev" while in progress
+    public const string Version = "0009-dev";   // 0001, 0002, ...: same number as the git tag and the build folder; "-dev" while in progress
     public const string Author = "Orhan Öztürk with AI assistance";
 
     public static void Run()
