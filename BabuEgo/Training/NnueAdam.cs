@@ -72,16 +72,36 @@ public sealed class NnueAdam
         {
             for (int i = 0; i < count; i += SIMD.DoublesPerVector)
             {
-                Vector128<double> g = Sse2.Divide(Sse2.LoadVector128(gradPointer + i), batchSizes);
-                Vector128<double> m = Sse2.Add(Sse2.Multiply(beta1, Sse2.LoadVector128(mPointer + i)), Sse2.Multiply(oneMinusBeta1, g));
-                Vector128<double> v = Sse2.Add(Sse2.Multiply(beta2, Sse2.LoadVector128(vPointer + i)), Sse2.Multiply(Sse2.Multiply(oneMinusBeta2, g), g));
-                Sse2.Store(mPointer + i, m);
-                Sse2.Store(vPointer + i, v);
+                Vector128<double> w = Sse2.LoadVector128(weightPointer + i);
+                Vector128<double> g = Sse2.LoadVector128(gradPointer + i);
+                Vector128<double> mOld = Sse2.LoadVector128(mPointer + i);
+                Vector128<double> vOld = Sse2.LoadVector128(vPointer + i);
 
-                Vector128<double> mHat = Sse2.Divide(m, corrections1);
-                Vector128<double> vHat = Sse2.Divide(v, corrections2);
-                Vector128<double> change = Sse2.Divide(Sse2.Multiply(learningRates, mHat), Sse2.Add(Sse2.Sqrt(vHat), epsilon));
-                Sse2.Store(weightPointer + i, Sse2.Subtract(Sse2.LoadVector128(weightPointer + i), change));
+                // g = gradient / batch size
+                g = Sse2.Divide(g, batchSizes);
+
+                // M = Beta1 × M + (1 − Beta1) × g
+                Vector128<double> mKept = Sse2.Multiply(beta1, mOld);
+                Vector128<double> mAdded = Sse2.Multiply(oneMinusBeta1, g);
+                Vector128<double> mNew = Sse2.Add(mKept, mAdded);
+                Sse2.Store(mPointer + i, mNew);
+
+                // V = Beta2 × V + (1 − Beta2) × g²
+                Vector128<double> vKept = Sse2.Multiply(beta2, vOld);
+                Vector128<double> vAdded = Sse2.Multiply(oneMinusBeta2, g);
+                vAdded = Sse2.Multiply(vAdded, g);
+                Vector128<double> vNew = Sse2.Add(vKept, vAdded);
+                Sse2.Store(vPointer + i, vNew);
+
+                // w = w − lr × mHat / (sqrt(vHat) + Epsilon)
+                Vector128<double> mHat = Sse2.Divide(mNew, corrections1);
+                Vector128<double> vHat = Sse2.Divide(vNew, corrections2);
+                Vector128<double> numerator = Sse2.Multiply(learningRates, mHat);
+                Vector128<double> denominator = Sse2.Sqrt(vHat);
+                denominator = Sse2.Add(denominator, epsilon);
+                Vector128<double> change = Sse2.Divide(numerator, denominator);
+                w = Sse2.Subtract(w, change);
+                Sse2.Store(weightPointer + i, w);
             }
 
         }
