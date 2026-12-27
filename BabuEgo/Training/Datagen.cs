@@ -41,7 +41,7 @@ public static class Datagen
     {
         // Generation 0 (no network loaded): material plus a little noise, the network learns everything but the piece values.
         // Later generations: the loaded network evaluates (UCI option EvalFile), the search improves on it.
-        Eval.AddNoise = !NnueEval.IsLoaded;
+        Eval.AddNoise = !EvalNnue.IsLoaded;
 
         var ttable = new TTable(TTable.DefaultMB);
         var searcher = new Searcher(_ => { }, ttable) { Contempt = Contempt };
@@ -145,7 +145,7 @@ public static class Datagen
                 records.Add((pos.ToFen(), whiteScore));
             }
 
-            if (best == Move.None || !pos.MakeMove(best, out _))
+            if (best == Move.None || !pos.MakeMove(us, best, out _))
             {
                 return 0;   // should not happen: the search always gives a legal move here
             }
@@ -174,7 +174,7 @@ public static class Datagen
             var legal = new List<Move>();
             for (int j = 0; j < list.Count; j++)
             {
-                if (pos.IsLegal(list[j]))
+                if (pos.IsLegal(pos.SideToMove, list[j]))
                 {
                     legal.Add(list[j]);
                 }
@@ -185,7 +185,7 @@ public static class Datagen
                 return false;
             }
 
-            pos.MakeMove(legal[random.Next(legal.Count)], out _);
+            pos.MakeMove(pos.SideToMove, legal[random.Next(legal.Count)], out _);
             keys.Add(pos.HashKey);
         }
 
@@ -200,7 +200,7 @@ public static class Datagen
         int count = 0;
         for (int i = 0; i < list.Count; i++)
         {
-            if (pos.IsLegal(list[i]))
+            if (pos.IsLegal(pos.SideToMove, list[i]))
             {
                 count++;
             }

@@ -6,7 +6,7 @@ namespace BabuEgo;
 
 // One number for every weight and bias of the network. The same type holds the weights themselves,
 // their gradients (summed over a batch) and Adam's M and V, so every weight, its gradient, M and V
-// have the same name and place. The engine loads the weights from the network file (NnueEval).
+// have the same name and place. The engine loads the weights from the network file (EvalNnue).
 //
 //   input (768, sparse) --InputWeights--> H1 (two accumulators: side to move, other side)
 //   H1 stm --H2WeightsStm--+

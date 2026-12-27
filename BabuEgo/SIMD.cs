@@ -3,15 +3,23 @@ using System.Runtime.Intrinsics.X86;
 
 namespace BabuEgo;
 
-// Vector loops over rows of doubles, for the trainer (NnueMath). SSE2 only: a 128-bit register
-// (Vector128<double>) holds 2 doubles, so every step of a loop works on 2 numbers at once.
-//   LoadVector128 / Store (movupd), Add (addpd), Multiply (mulpd), Min (minpd), Max (maxpd).
+// Vector loops over rows of numbers: double for the trainer (NnueMath), float for the engine (EvalNnue).
+// SSE2 only: a 128-bit register holds 2 doubles (Vector128<double>) or 4 floats (Vector128<float>),
+// so every step of a loop works on 2 or 4 numbers at once.
+//   LoadVector128 / Store (movupd, movups), Add (addpd, addps), Subtract (subps), Multiply (mulpd, mulps),
+//   Min (minpd, minps), Max (maxpd, maxps), MoveHighToLow (movhlps), Shuffle (shufps).
 // Every x64 CPU has SSE2.
 //
-// The rows are as long as an NNUE layer: always a multiple of 4 doubles (SizeCheck).
+// The rows are as long as an NNUE layer: always a multiple of 4 numbers (SizeCheck).
 public static unsafe class SIMD
 {
     public const int DoublesPerVector = 2;
+    public const int FloatsPerVector = 4;
+
+    // shufps control byte: element 1 into all 4 elements (2 bits per element: 01 01 01 01)
+    private const byte BroadcastElement1 = 0x55;
+
+    // ---- double: the trainer ----
 
     // sum[i] += row[i]
     public static void Add(Span<double> sum, ReadOnlySpan<double> row)
@@ -98,6 +106,99 @@ public static unsafe class SIMD
             for (int i = 0; i < sum.Length; i += DoublesPerVector)
             {
                 Vector128<double> values = Sse2.LoadVector128(sumPointer + i);
+
+                values = Sse2.Max(values, zeros);
+                values = Sse2.Min(values, ones);
+
+                Sse2.Store(activatedPointer + i, values);
+            }
+
+        }
+
+    }
+
+    // ---- float: the engine ----
+
+    // sum[i] += row[i]
+    public static void Add(Span<float> sum, ReadOnlySpan<float> row)
+    {
+        fixed (float* sumPointer = sum)
+        fixed (float* rowPointer = row)
+        {
+            for (int i = 0; i < sum.Length; i += FloatsPerVector)
+            {
+                Vector128<float> sums = Sse2.LoadVector128(sumPointer + i);
+                Vector128<float> values = Sse2.LoadVector128(rowPointer + i);
+
+                sums = Sse2.Add(sums, values);
+
+                Sse2.Store(sumPointer + i, sums);
+            }
+
+        }
+
+    }
+
+    // sum[i] -= row[i]
+    public static void Subtract(Span<float> sum, ReadOnlySpan<float> row)
+    {
+        fixed (float* sumPointer = sum)
+        fixed (float* rowPointer = row)
+        {
+            for (int i = 0; i < sum.Length; i += FloatsPerVector)
+            {
+                Vector128<float> sums = Sse2.LoadVector128(sumPointer + i);
+                Vector128<float> values = Sse2.LoadVector128(rowPointer + i);
+
+                sums = Sse2.Subtract(sums, values);
+
+                Sse2.Store(sumPointer + i, sums);
+            }
+
+        }
+
+    }
+
+    // Σ left[i] × right[i]: 4 products at a time added into 4 partial sums, added up at the end.
+    // (Sse41.DotProduct, dpps, does a 4-float dot product in one instruction, but measured 2× slower here.)
+    public static float Dot(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
+    {
+        Vector128<float> sums = Vector128<float>.Zero;
+
+        fixed (float* leftPointer = left)
+        fixed (float* rightPointer = right)
+        {
+            for (int i = 0; i < left.Length; i += FloatsPerVector)
+            {
+                Vector128<float> leftValues = Sse2.LoadVector128(leftPointer + i);
+                Vector128<float> rightValues = Sse2.LoadVector128(rightPointer + i);
+
+                Vector128<float> products = Sse2.Multiply(leftValues, rightValues);
+                sums = Sse2.Add(sums, products);
+            }
+
+        }
+
+        // sums = (s0, s1, s2, s3)
+        Vector128<float> highHalf = Sse2.MoveHighToLow(sums, sums);                // (s2, s3, ...)
+        sums = Sse2.Add(sums, highHalf);                                           // (s0+s2, s1+s3, ...)
+        Vector128<float> element1 = Sse2.Shuffle(sums, sums, BroadcastElement1);   // (s1+s3, ...)
+        sums = Sse2.AddScalar(sums, element1);                                     // (s0+s2+s1+s3, ...)
+        return sums.ToScalar();
+    }
+
+    // activated[i] = CReLU(sum[i]) = min(max(sum[i], 0), 1)
+    public static void CReLU(ReadOnlySpan<float> sum, Span<float> activated)
+    {
+        Vector128<float> zeros = Vector128<float>.Zero;
+        Vector128<float> ones = Vector128.Create(1.0f);
+
+        fixed (float* sumPointer = sum)
+        fixed (float* activatedPointer = activated)
+        {
+            for (int i = 0; i < sum.Length; i += FloatsPerVector)
+            {
+                Vector128<float> values = Sse2.LoadVector128(sumPointer + i);
 
                 values = Sse2.Max(values, zeros);
                 values = Sse2.Min(values, ones);

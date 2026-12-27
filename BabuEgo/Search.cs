@@ -95,10 +95,10 @@ public sealed class Searcher
     private const int SearchStackOffset = 2;
     private readonly SearchStackItem[] searchStack = new SearchStackItem[MaxPly + SearchStackOffset];
 
-    // NNUE: one H1 accumulator per ply (the position at that ply), kept up to date move by move.
-    // Only used when a network is loaded; ply + 1 <= MaxPly - 1 when a move is made.
-    private readonly NnueAccumulator[] accumulators = new NnueAccumulator[MaxPly];
-    private bool useNnue;
+    // NNUE: one H1 accumulator per ply (the position at that ply). MakeMove notes the move in the
+    // child's; the sums are computed when an evaluation needs them (EvalNnue.ApplyChanges).
+    // Only evaluated when a network is loaded; ply + 1 <= MaxPly - 1 when a move is made.
+    private readonly Accumulator[] accumulators = new Accumulator[MaxPly];
 
     private volatile bool stop;
     private long nodes;
@@ -167,11 +167,10 @@ public sealed class Searcher
         hardNodeLimit = limits.Nodes > 0 ? limits.Nodes * NodeHardFactor : long.MaxValue;
         LastScore = 0;
 
-        // With a network its accumulators are kept up to date during the search
-        useNnue = NnueEval.IsLoaded;
-        if (useNnue)
+        // With a network: the root's accumulator from scratch, the search goes on from there
+        if (EvalNnue.IsLoaded)
         {
-            NnueEval.Refresh(in pos, ref accumulators[0]);
+            EvalNnue.Refresh(in pos, ref accumulators[0]);
         }
 
         // Fallback if even depth 1 is stopped: any legal move
@@ -287,18 +286,6 @@ public sealed class Searcher
         }
     }
 
-    // Static evaluation of the position at 'ply': with a network from that ply's accumulator,
-    // otherwise material only
-    private int Evaluate(in Pos pos, int ply)
-    {
-        if (useNnue)
-        {
-            return NnueEval.Evaluate(ref accumulators[ply], pos.SideToMove);
-        }
-
-        return Eval.Evaluate(in pos);
-    }
-
     // Alpha-beta in negamax form (fail-soft). Score is from the side to move's point of view.
     // 'pv' receives the best line from this position (empty if no move raised alpha).
     // 'allowNull': false right after a null move (no two passes in a row).
@@ -314,7 +301,8 @@ public sealed class Searcher
             return DrawScore(ply);
         }
 
-        bool inCheck = pos.InCheck(pos.SideToMove);
+        int us = pos.SideToMove;
+        bool inCheck = pos.InCheck(us);
         if (inCheck)
         {
             depth++;   // check extension: never drop into quiescence while in check
@@ -337,7 +325,7 @@ public sealed class Searcher
 
         if (ply >= MaxPly - 1)
         {
-            return Evaluate(in pos, ply);
+            return Eval.Evaluate(in pos, accumulators, ply);
         }
 
         // Transposition table: a deep enough result of this position can end the search here
@@ -365,7 +353,7 @@ public sealed class Searcher
         bool pvNode = beta - alpha > 1;   // a full window: this node can be on the PV
 
         // Static evaluation, for the pruning decisions below (not used in check: there is no "stand still")
-        int staticEval = inCheck ? NoStaticEval : Evaluate(in pos, ply);
+        int staticEval = inCheck ? NoStaticEval : Eval.Evaluate(in pos, accumulators, ply);
         Item(ply).StaticEval = staticEval;
         bool improving = !inCheck && staticEval > Item(ply - 2).StaticEval;
 
@@ -385,18 +373,14 @@ public sealed class Searcher
         // Not in check (passing would be illegal), not without pieces (zugzwang),
         // not when we are already below beta, never twice in a row.
         if (allowNull && ply > 0 && !inCheck && depth >= NullMoveMinDepth
-            && pos.HasNonPawnMaterial(pos.SideToMove)
+            && pos.HasNonPawnMaterial(us)
             && staticEval >= beta)
         {
             Item(ply).Move = Move.None;   // the child has no previous move to answer
-            pos.MakeNullMove(out UnmakeInfo nullUndo);
-            if (useNnue)
-            {
-                accumulators[ply + 1] = accumulators[ply];   // a pass moves no piece
-            }
+            pos.MakeNullMove(us, ref accumulators[ply + 1], out UnmakeInfo nullUndo);
 
             int nullScore = -Search(ref pos, depth - 1 - NullMoveReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
-            pos.UnmakeNullMove(in nullUndo);
+            pos.UnmakeNullMove(us, in nullUndo);
 
             if (stop)
             {
@@ -413,8 +397,6 @@ public sealed class Searcher
         Move ttMove = ttMoveKey != 0 ? MoveGen.MoveFromKey(in pos, ttMoveKey) : Move.None;
         Move killer1 = history.Killers.First(ply);
         Move killer2 = history.Killers.Second(ply);
-
-        int us = pos.SideToMove;
 
         // previous1: the opponent's move into this node; previous2: our move before it
         // (Move.None after a null move or before the root)
@@ -466,7 +448,7 @@ public sealed class Searcher
                 seePrune = see < threshold;
             }
 
-            if (!pos.MakeMove(move, out UnmakeInfo undo))
+            if (!pos.MakeMove(us, move, ref accumulators[ply + 1], out UnmakeInfo undo))
             {
                 continue;   // illegal: own king left in check (already taken back)
             }
@@ -477,7 +459,7 @@ public sealed class Searcher
 
             if (seePrune && !givesCheck)
             {
-                pos.UnmakeMove(move, in undo);
+                pos.UnmakeMove(us, move, in undo);
                 continue;
             }
 
@@ -485,7 +467,7 @@ public sealed class Searcher
             // a searched move gives the node a real score)
             if (futile && legalMoves > 1 && quiet && !givesCheck)
             {
-                pos.UnmakeMove(move, in undo);
+                pos.UnmakeMove(us, move, in undo);
                 continue;
             }
 
@@ -495,7 +477,7 @@ public sealed class Searcher
                 quietMoves++;
                 if (lmpNode && quietMoves > lmpLimit && legalMoves > 1 && !givesCheck)
                 {
-                    pos.UnmakeMove(move, in undo);
+                    pos.UnmakeMove(us, move, in undo);
                     continue;
                 }
             }
@@ -503,11 +485,6 @@ public sealed class Searcher
             // The child sees which move led to it
             Item(ply).Move = move;
 
-            // Only now: a move pruned above never needs the child's accumulator
-            if (useNnue)
-            {
-                NnueEval.Update(in accumulators[ply], ref accumulators[ply + 1], move, us);
-            }
 
             int newDepth = depth - 1;
             int score;
@@ -564,7 +541,7 @@ public sealed class Searcher
                 }
             }
 
-            pos.UnmakeMove(move, in undo);
+            pos.UnmakeMove(us, move, in undo);
 
             if (stop)
             {
@@ -626,7 +603,7 @@ public sealed class Searcher
 
         if (ply >= MaxPly - 1)
         {
-            return Evaluate(in pos, ply);
+            return Eval.Evaluate(in pos, accumulators, ply);
         }
 
         // Transposition table: any stored result of this position is deep enough here
@@ -644,7 +621,8 @@ public sealed class Searcher
         }
 
         int originalAlpha = alpha;
-        bool inCheck = pos.InCheck(pos.SideToMove);
+        int us = pos.SideToMove;
+        bool inCheck = pos.InCheck(us);
         int bestScore;
 
         if (inCheck)
@@ -654,7 +632,7 @@ public sealed class Searcher
         else
         {
             // Stand pat: the side to move may also decline all captures
-            int standPat = Evaluate(in pos, ply);
+            int standPat = Eval.Evaluate(in pos, accumulators, ply);
             if (standPat >= beta)
             {
                 ttable.Store(pos.HashKey, 0, ScoreToTT(standPat, ply), QuiescenceDepth, Bound.Lower);
@@ -687,20 +665,15 @@ public sealed class Searcher
                 break;
             }
 
-            if (!pos.MakeMove(move, out UnmakeInfo undo))
+            if (!pos.MakeMove(us, move, ref accumulators[ply + 1], out UnmakeInfo undo))
             {
                 continue;   // illegal
             }
 
             legalMoves++;
 
-            if (useNnue)
-            {
-                NnueEval.Update(in accumulators[ply], ref accumulators[ply + 1], move, pos.SideToMove ^ 1);
-            }
-
             int score = -Quiescence(ref pos, ply + 1, -beta, -alpha, ref childPv);
-            pos.UnmakeMove(move, in undo);
+            pos.UnmakeMove(us, move, in undo);
 
             if (stop)
             {
@@ -859,7 +832,7 @@ public sealed class Searcher
         MoveGen.GenerateAll(in pos, ref moves);
         for (int i = 0; i < moves.Count; i++)
         {
-            if (pos.IsLegal(moves[i]))
+            if (pos.IsLegal(pos.SideToMove, moves[i]))
             {
                 return moves[i];
             }

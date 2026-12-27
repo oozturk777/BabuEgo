@@ -291,38 +291,54 @@ public struct Pos
     // Plays a pseudo-legal move. A move that leaves the own king in check is illegal:
     // it is taken back here and false is returned (the position is unchanged).
     // Only a move that returned true is taken back by the caller, with UnmakeMove and this 'undo'.
-    public bool MakeMove(Move move, out UnmakeInfo undo)
+    // 'stm': the side that plays the move, always the side to move.
+    public bool MakeMove(int stm, Move move, out UnmakeInfo undo)
     {
-        DoMove(move, out undo);
-        if (InCheck(SideToMove ^ 1))
+        DoMove(stm, move, out undo);
+        if (InCheck(stm))
         {
-            UnmakeMove(move, in undo);
+            UnmakeMove(stm, move, in undo);
             return false;
         }
 
         return true;
     }
 
-    // Is the pseudo-legal 'move' legal here? (made and taken back: the position does not change)
-    public bool IsLegal(Move move)
+    // The same for the search with a network: also notes the move in the child's accumulator
+    // (its sums are computed later, if they are needed). Nothing to do for it in UnmakeMove:
+    // the parent's accumulator has not changed.
+    public bool MakeMove(int stm, Move move, ref Accumulator acc, out UnmakeInfo undo)
     {
-        if (!MakeMove(move, out UnmakeInfo undo))
+        if (!MakeMove(stm, move, out undo))
         {
             return false;
         }
 
-        UnmakeMove(move, in undo);
+        acc.SetPending(stm, move);
+        return true;
+    }
+
+    // Is the pseudo-legal 'move' legal here? (made and taken back: the position does not change)
+    public bool IsLegal(int stm, Move move)
+    {
+        if (!MakeMove(stm, move, out UnmakeInfo undo))
+        {
+            return false;
+        }
+
+        UnmakeMove(stm, move, in undo);
         return true;
     }
 
     // Plays the move on the board, no legality check.
     // 'undo' receives the state that UnmakeMove needs to take the move back.
-    private void DoMove(Move move, out UnmakeInfo undo)
+    private void DoMove(int stm, Move move, out UnmakeInfo undo)
     {
+        Debug.Assert(stm == SideToMove, "MakeMove: wrong side to move");
+
         undo = new UnmakeInfo(CastlingRights, EPSquare, FiftyMoveCnt, HashKey);
 
-        int us = SideToMove;
-        int them = us ^ 1;
+        int them = stm ^ 1;
         int from = move.From;
         int to = move.To;
         int piece = move.MovingPiece;
@@ -340,21 +356,21 @@ public struct Pos
         // 1. Capture: remove the captured piece first, so 'to' is empty
         if (move.IsCapture)
         {
-            int capturedSquare = CapturedSquare(move, us);
+            int capturedSquare = CapturedSquare(move, stm);
             RemovePiece(capturedSquare);
             hash ^= Zobrist.PieceKey(them, move.CapturedPiece, capturedSquare);
         }
 
         // 2. Move the piece
         MovePiece(from, to);
-        hash ^= Zobrist.PieceKey(us, piece, from) ^ Zobrist.PieceKey(us, piece, to);
+        hash ^= Zobrist.PieceKey(stm, piece, from) ^ Zobrist.PieceKey(stm, piece, to);
 
         // 3. Castling: the rook moves too
         if (flag == MoveFlag.ShortCastle || flag == MoveFlag.LongCastle)
         {
             CastlingRookSquares(to, out int rookFrom, out int rookTo);
             MovePiece(rookFrom, rookTo);
-            hash ^= Zobrist.PieceKey(us, Piece.Rook, rookFrom) ^ Zobrist.PieceKey(us, Piece.Rook, rookTo);
+            hash ^= Zobrist.PieceKey(stm, Piece.Rook, rookFrom) ^ Zobrist.PieceKey(stm, Piece.Rook, rookTo);
         }
 
         // 4. Promotion: the pawn on 'to' becomes the new piece
@@ -362,8 +378,8 @@ public struct Pos
         {
             int promoted = move.PromotionPiece;
             RemovePiece(to);
-            AddPiece(us, promoted, to);
-            hash ^= Zobrist.PieceKey(us, Piece.Pawn, to) ^ Zobrist.PieceKey(us, promoted, to);
+            AddPiece(stm, promoted, to);
+            hash ^= Zobrist.PieceKey(stm, Piece.Pawn, to) ^ Zobrist.PieceKey(stm, promoted, to);
         }
 
         // 5. En passant square: only right after a double pawn push
@@ -391,7 +407,7 @@ public struct Pos
             FiftyMoveCnt++;
         }
 
-        if (us == Color.Black)
+        if (stm == Color.Black)
         {
             FullMoveNumber++;
         }
@@ -405,16 +421,18 @@ public struct Pos
     }
 
     // Takes back a move made with MakeMove. 'undo' must be the one MakeMove gave for this move.
-    public void UnmakeMove(Move move, in UnmakeInfo undo)
+    // 'stm': the side that made the move, the same as in MakeMove.
+    public void UnmakeMove(int stm, Move move, in UnmakeInfo undo)
     {
-        int us = SideToMove ^ 1;   // the side that made the move
-        int them = SideToMove;
+        Debug.Assert(stm == (SideToMove ^ 1), "UnmakeMove: wrong side");
+
+        int them = stm ^ 1;
         int from = move.From;
         int to = move.To;
         int flag = move.Flag;
 
-        SideToMove = us;
-        if (us == Color.Black)
+        SideToMove = stm;
+        if (stm == Color.Black)
         {
             FullMoveNumber--;
         }
@@ -423,7 +441,7 @@ public struct Pos
         if (move.IsPromotion)
         {
             RemovePiece(to);
-            AddPiece(us, Piece.Pawn, to);
+            AddPiece(stm, Piece.Pawn, to);
         }
 
         if (flag == MoveFlag.ShortCastle || flag == MoveFlag.LongCastle)
@@ -436,7 +454,7 @@ public struct Pos
 
         if (move.IsCapture)
         {
-            AddPiece(them, move.CapturedPiece, CapturedSquare(move, us));
+            AddPiece(them, move.CapturedPiece, CapturedSquare(move, stm));
         }
 
         CastlingRights = undo.CastlingRights;
@@ -448,8 +466,10 @@ public struct Pos
     // Null move ("pass"): only the side to move changes. Used by null move pruning, never legal in a game.
     // - the en passant right is lost
     // - FiftyMoveCnt = 0: a pass is not a real move, so repetition detection must not look back across it
-    public void MakeNullMove(out UnmakeInfo undo)
+    public void MakeNullMove(int stm, out UnmakeInfo undo)
     {
+        Debug.Assert(stm == SideToMove, "MakeNullMove: wrong side to move");
+
         undo = new UnmakeInfo(CastlingRights, EPSquare, FiftyMoveCnt, HashKey);
         ulong hash = HashKey;
 
@@ -460,16 +480,26 @@ public struct Pos
         }
 
         FiftyMoveCnt = 0;
-        SideToMove ^= 1;
+        SideToMove = stm ^ 1;
         hash ^= Zobrist.SideKey;
 
         HashKey = hash;
         Debug.Assert(HashKey == ComputeHash(), "MakeNullMove: incremental hash is wrong");
     }
 
-    public void UnmakeNullMove(in UnmakeInfo undo)
+    // The same for the search with a network: a pass moves no piece (Move.None)
+    public void MakeNullMove(int stm, ref Accumulator acc, out UnmakeInfo undo)
     {
-        SideToMove ^= 1;
+        acc.SetPending(stm, Move.None);
+        MakeNullMove(stm, out undo);
+    }
+
+    // 'stm': the side that passed, the same as in MakeNullMove
+    public void UnmakeNullMove(int stm, in UnmakeInfo undo)
+    {
+        Debug.Assert(stm == (SideToMove ^ 1), "UnmakeNullMove: wrong side");
+
+        SideToMove = stm;
         EPSquare = undo.EPSquare;
         FiftyMoveCnt = undo.FiftyMoveCnt;
         HashKey = undo.HashKey;

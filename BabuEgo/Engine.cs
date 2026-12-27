@@ -64,19 +64,19 @@ public sealed class Engine
 
         if (path.Length == 0 || path == "<empty>")
         {
-            NnueEval.Unload();
+            EvalNnue.Unload();
             output("info string EvalFile none: material-only evaluation");
             return;
         }
 
         try
         {
-            NnueEval.Load(path);
+            EvalNnue.Load(path);
             output($"info string EvalFile {path} loaded: {NnueConfig.Inputs}-{NnueConfig.H1}-{NnueConfig.H2}-{NnueConfig.H3} float");
         }
         catch (Exception e)
         {
-            NnueEval.Unload();
+            EvalNnue.Unload();
             output($"info string EvalFile {path} not loaded ({e.Message}): material-only evaluation");
         }
 
@@ -98,7 +98,7 @@ public sealed class Engine
                 break;
             }
 
-            pos.MakeMove(move, out _);   // legal: TryFindLegalMove checked it
+            pos.MakeMove(pos.SideToMove, move, out _);   // legal: TryFindLegalMove checked it
             gameKeys.Add(pos.HashKey);
         }
         rootPosition = pos;
@@ -235,7 +235,7 @@ public sealed class Engine
                 continue;
             }
 
-            if (pos.IsLegal(move))
+            if (pos.IsLegal(pos.SideToMove, move))
             {
                 found = move;
                 return true;

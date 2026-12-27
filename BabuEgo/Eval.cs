@@ -1,8 +1,7 @@
 namespace BabuEgo;
 
-// Evaluation without a network: material only. Where the pieces stand is not judged here:
-// that is what the engine's own network (NnueEval) learns from the engine's own games.
-// With a network the search does not come here: it calls NnueEval with its accumulators (Searcher.Evaluate).
+// Evaluation of a position: the engine's own network (EvalNnue) if one is loaded, otherwise material only.
+// Where the pieces stand is not judged by hand: that is what the network learns from the engine's own games.
 // The score is in centipawns, from the side to move's point of view
 // (positive = good for the side to move), as negamax expects.
 public static class Eval
@@ -19,7 +18,20 @@ public static class Eval
     public static ulong NoiseSeed;
     private const int NoiseRange = 20;
 
-    public static int Evaluate(in Pos pos)
+    // 'accumulators': the network's, one per ply of the search; 'pos' is the position at 'ply'
+    public static int Evaluate(in Pos pos, Accumulator[] accumulators, int ply)
+    {
+        if (EvalNnue.IsLoaded)
+        {
+            EvalNnue.ApplyChanges(accumulators, ply);
+            return EvalNnue.Evaluate(ref accumulators[ply], pos.SideToMove);
+        }
+
+        return EvaluateMaterial(in pos);
+    }
+
+    // Without a network: material, plus the noise of datagen generation 0
+    private static int EvaluateMaterial(in Pos pos)
     {
         int score = Material(in pos);
         if (AddNoise)
