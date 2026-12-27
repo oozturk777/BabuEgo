@@ -19,6 +19,24 @@ public static class NnueGradCheck
     private const double PassTolerance = 1e-5;      // relative difference analytic / numerical
     private const double TinyGradient = 1e-10;      // below this both values count as 0
 
+    // The fields of NnueWeights in their order
+    private static readonly (string Name, int Rows, int Columns)[] Groups =
+    {
+        ("InputWeights", NnueConfig.Inputs, NnueConfig.H1),
+        ("InputBias", 1, NnueConfig.H1),
+        ("H2WeightsStm", NnueConfig.H2, NnueConfig.H1),
+        ("H2WeightsNotStm", NnueConfig.H2, NnueConfig.H1),
+        ("H2Bias", 1, NnueConfig.H2),
+        ("H3Weights", NnueConfig.H3, NnueConfig.H2),
+        ("H3Bias", 1, NnueConfig.H3),
+        ("OutputWeights", 1, NnueConfig.H3),
+        ("OutputBias", 1, 1)
+    };
+
+    // Static: too big for the stack (see NnueWeights)
+    private static NnueWeights weights;
+    private static NnueWeights grad;
+
     public static void Run(string path, int positionCount, Action<string> output)
     {
         if (!File.Exists(path))
@@ -42,9 +60,8 @@ public static class NnueGradCheck
 
         }
 
-        var weights = new NnueWeights();
         weights.Randomize(NetworkSeed);
-        var grad = new NnueWeights();
+        grad.Clear();
 
         // Analytic gradients: the same steps as the trainer
         foreach (TrainingPosition position in positions)
@@ -57,27 +74,24 @@ public static class NnueGradCheck
         output($"info string nnuegradcheck positions {positions.Count} loss {totalLoss:E6}");
 
         var random = new Random(SampleSeed);
-        var gradGroups = grad.Groups().ToList();
         bool allPassed = true;
-        int g = 0;
+        int first = 0;   // index of the group's first number in Values()
 
-        foreach ((string name, double[][] rows) in weights.Groups())
+        foreach ((string name, int rows, int columns) in Groups)
         {
-            double[][] gradRows = gradGroups[g].Rows;
-            g++;
-
             double maxError = 0.0;
             int checkedCount = 0;
             int corners = 0;
 
             for (int s = 0; s < SamplesPerGroup; s++)
             {
-                int row = PickRow(name, rows.Length, positions, random);
-                int column = random.Next(rows[row].Length);
+                int row = PickRow(name, rows, positions, random);
+                int column = random.Next(columns);
+                int index = first + row * columns + column;
 
-                double analytic = gradRows[row][column];
-                double numerical = Numerical(in weights, rows[row], column, Epsilon, positions);
-                double numericalSmall = Numerical(in weights, rows[row], column, SmallEpsilon, positions);
+                double analytic = grad.Values()[index];
+                double numerical = Numerical(ref weights, index, Epsilon, positions);
+                double numericalSmall = Numerical(ref weights, index, SmallEpsilon, positions);
 
                 if (RelativeDifference(numerical, numericalSmall) > CornerTolerance)
                 {
@@ -88,6 +102,8 @@ public static class NnueGradCheck
                 checkedCount++;
                 maxError = Math.Max(maxError, RelativeDifference(analytic, numerical));
             }
+
+            first += rows * columns;
 
             bool passed = maxError < PassTolerance;
             if (!passed)
@@ -115,18 +131,19 @@ public static class NnueGradCheck
         return NnueConfig.IndexFor(perspective, feature);
     }
 
-    private static double Numerical(in NnueWeights weights, double[] row, int column, double epsilon,
+    private static double Numerical(ref NnueWeights weights, int index, double epsilon,
                                     List<TrainingPosition> positions)
     {
-        double saved = row[column];
+        Span<double> values = weights.Values();
+        double saved = values[index];
 
-        row[column] = saved + epsilon;
+        values[index] = saved + epsilon;
         double lossPlus = TotalLoss(in weights, positions);
 
-        row[column] = saved - epsilon;
+        values[index] = saved - epsilon;
         double lossMinus = TotalLoss(in weights, positions);
 
-        row[column] = saved;
+        values[index] = saved;
         return (lossPlus - lossMinus) / (2.0 * epsilon);
     }
 

@@ -2,7 +2,7 @@ namespace BabuEgo;
 
 // The floating point network on disk (the trainer's own format; the engine will get a quantized file):
 //   magic "YNN0", inputs, H1, H2, H3 (int32 each), then every parameter as a double,
-//   group after group in NnueWeights.Groups() order, row after row.
+//   field after field of NnueWeights, row after row.
 public static class NnueFile
 {
     private const uint Magic = 0x304E4E59;   // "YNN0" in little-endian byte order
@@ -19,17 +19,9 @@ public static class NnueFile
             writer.Write(NnueConfig.H2);
             writer.Write(NnueConfig.H3);
 
-            foreach ((string _, double[][] rows) in weights.Groups())
+            foreach (double value in weights.ReadValues())
             {
-                foreach (double[] row in rows)
-                {
-                    foreach (double value in row)
-                    {
-                        writer.Write(value);
-                    }
-
-                }
-
+                writer.Write(value);
             }
 
         }
@@ -37,7 +29,7 @@ public static class NnueFile
         File.Move(temporary, path, overwrite: true);
     }
 
-    public static NnueWeights Load(string path)
+    public static void Load(string path, out NnueWeights weights)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
 
@@ -55,20 +47,12 @@ public static class NnueFile
             throw new InvalidDataException($"{path}: sizes {inputs}-{h1}-{h2}-{h3} do not match this build");
         }
 
-        var weights = new NnueWeights();
-        foreach ((string _, double[][] rows) in weights.Groups())
+        weights = default;
+        Span<double> values = weights.Values();
+        for (int i = 0; i < values.Length; i++)
         {
-            foreach (double[] row in rows)
-            {
-                for (int i = 0; i < row.Length; i++)
-                {
-                    row[i] = reader.ReadDouble();
-                }
-
-            }
-
+            values[i] = reader.ReadDouble();
         }
 
-        return weights;
     }
 }

@@ -10,16 +10,16 @@ namespace BabuEgo;
 // They do not depend on the side to move; only H2 picks which one meets H2WeightsStm.
 public struct NnueForward
 {
-    public NnueH1Values H1WhiteSum;
-    public NnueH1Values H1BlackSum;
-    public NnueH1Values H1WhiteActivated;
-    public NnueH1Values H1BlackActivated;
+    public InlineArrayNnueH1<double> H1WhiteSum;
+    public InlineArrayNnueH1<double> H1BlackSum;
+    public InlineArrayNnueH1<double> H1WhiteActivated;
+    public InlineArrayNnueH1<double> H1BlackActivated;
 
-    public NnueH2Values H2Sum;
-    public NnueH2Values H2Activated;
+    public InlineArrayNnueH2<double> H2Sum;
+    public InlineArrayNnueH2<double> H2Activated;
 
-    public NnueH3Values H3Sum;
-    public NnueH3Values H3Activated;
+    public InlineArrayNnueH3<double> H3Sum;
+    public InlineArrayNnueH3<double> H3Activated;
 
     public double Output;
 }

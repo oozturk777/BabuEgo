@@ -42,31 +42,31 @@ public struct InlineArray256<T>
     private T element;
 }
 
-// One value per neuron of an NNUE layer (NnueForward, NnueMath.CalcGrads)
+// Sized by the NNUE layers (NnueConfig): one element per input or per neuron.
+// A matrix is an array of rows: InlineArrayNnueH3<InlineArrayNnueH2<double>> = [H3][H2].
+
+[InlineArray(NnueConfig.Inputs)]
+public struct InlineArrayNnueInputs<T>
+{
+    private T element;
+}
 
 [InlineArray(NnueConfig.H1)]
-public struct NnueH1Values
+public struct InlineArrayNnueH1<T>
 {
-    private double element;
+    private T element;
 }
 
 [InlineArray(NnueConfig.H2)]
-public struct NnueH2Values
+public struct InlineArrayNnueH2<T>
 {
-    private double element;
+    private T element;
 }
 
 [InlineArray(NnueConfig.H3)]
-public struct NnueH3Values
+public struct InlineArrayNnueH3<T>
 {
-    private double element;
-}
-
-// The engine's H1 accumulator (NnueAccumulator): one float per H1 neuron
-[InlineArray(NnueConfig.H1)]
-public struct NnueH1Floats
-{
-    private float element;
+    private T element;
 }
 
 // Compile-time size checks: a constant difference stored in a uint must not be negative,

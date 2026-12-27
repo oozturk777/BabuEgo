@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
@@ -9,8 +10,8 @@ namespace BabuEgo;
 // so the child's accumulator is the parent's plus and minus those rows (NnueEval.Update).
 public struct NnueAccumulator
 {
-    public NnueH1Floats White;
-    public NnueH1Floats Black;
+    public InlineArrayNnueH1<float> White;
+    public InlineArrayNnueH1<float> Black;
 }
 
 // The engine's own network, evaluated in float (design: docs/NNUE.md).
@@ -62,6 +63,7 @@ public static class NnueEval
     }
 
     private static Network? network;
+    private static NnueWeights trained;   // the file's doubles while loading; static: too big for the stack
 
     // Scratch values: the engine evaluates on one thread at a time (the search or a test command)
     private static NnueAccumulator scratchAccumulator;   // Evaluate(in Pos), Output(in Pos)
@@ -75,19 +77,19 @@ public static class NnueEval
     // Reads a YNN0 file; throws if the file is missing or does not fit this build
     public static void Load(string path)
     {
-        NnueWeights trained = NnueFile.Load(path);
+        NnueFile.Load(path, out trained);
 
         network = new Network
         {
-            InputWeights = ToFloat(trained.InputWeights),
+            InputWeights = RowsToFloat<InlineArrayNnueH1<double>>(trained.InputWeights),
             InputBias = ToFloat(trained.InputBias),
-            H2WeightsStm = ToFloat(trained.H2WeightsStm),
-            H2WeightsNotStm = ToFloat(trained.H2WeightsNotStm),
+            H2WeightsStm = RowsToFloat<InlineArrayNnueH1<double>>(trained.H2WeightsStm),
+            H2WeightsNotStm = RowsToFloat<InlineArrayNnueH1<double>>(trained.H2WeightsNotStm),
             H2Bias = ToFloat(trained.H2Bias),
-            H3Weights = ToFloat(trained.H3Weights),
+            H3Weights = RowsToFloat<InlineArrayNnueH2<double>>(trained.H3Weights),
             H3Bias = ToFloat(trained.H3Bias),
             OutputWeights = ToFloat(trained.OutputWeights),
-            OutputBias = (float)trained.OutputBias[0]
+            OutputBias = (float)trained.OutputBias
         };
     }
 
@@ -235,7 +237,7 @@ public static class NnueEval
     // The loops below pin their arrays with 'fixed' (SSE2 loads and stores take pointers).
 
     // sum += row, 4 floats at a time
-    private static unsafe void AddRow(ref NnueH1Floats sum, float[] row)
+    private static unsafe void AddRow(ref InlineArrayNnueH1<float> sum, float[] row)
     {
         fixed (float* sumPointer = &sum[0])
         fixed (float* rowPointer = row)
@@ -250,7 +252,7 @@ public static class NnueEval
     }
 
     // sum -= row, 4 floats at a time
-    private static unsafe void SubRow(ref NnueH1Floats sum, float[] row)
+    private static unsafe void SubRow(ref InlineArrayNnueH1<float> sum, float[] row)
     {
         fixed (float* sumPointer = &sum[0])
         fixed (float* rowPointer = row)
@@ -265,7 +267,7 @@ public static class NnueEval
     }
 
     // activated = CReLU(sum) = min(max(sum, 0), 1), 4 floats at a time
-    private static unsafe void Activate(ref NnueH1Floats sum, float[] activated)
+    private static unsafe void Activate(ref InlineArrayNnueH1<float> sum, float[] activated)
     {
         fixed (float* sumPointer = &sum[0])
         fixed (float* activatedPointer = activated)
@@ -306,7 +308,7 @@ public static class NnueEval
         return Math.Min(Math.Max(x, 0.0f), 1.0f);
     }
 
-    private static float[] ToFloat(double[] values)
+    private static float[] ToFloat(ReadOnlySpan<double> values)
     {
         var result = new float[values.Length];
         for (int i = 0; i < values.Length; i++)
@@ -317,12 +319,13 @@ public static class NnueEval
         return result;
     }
 
-    private static float[][] ToFloat(double[][] rows)
+    // A matrix: every row (TRow, a struct of doubles) to a float array
+    private static float[][] RowsToFloat<TRow>(ReadOnlySpan<TRow> rows) where TRow : struct
     {
         var result = new float[rows.Length][];
         for (int i = 0; i < rows.Length; i++)
         {
-            result[i] = ToFloat(rows[i]);
+            result[i] = ToFloat(MemoryMarshal.Cast<TRow, double>(rows.Slice(i, 1)));
         }
 
         return result;

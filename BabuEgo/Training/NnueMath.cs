@@ -73,8 +73,8 @@ public static class NnueMath
 
         // H2: the side to move's H1 output meets H2WeightsStm, the other side's H2WeightsNotStm; one bias.
         // References to the accumulators (no copy): white's first, swapped when black is to move.
-        ref NnueH1Values stmActivated = ref forward.H1WhiteActivated;
-        ref NnueH1Values notStmActivated = ref forward.H1BlackActivated;
+        ref InlineArrayNnueH1<double> stmActivated = ref forward.H1WhiteActivated;
+        ref InlineArrayNnueH1<double> notStmActivated = ref forward.H1BlackActivated;
         if (!position.WhiteToMove)
         {
             stmActivated = ref forward.H1BlackActivated;
@@ -108,7 +108,7 @@ public static class NnueMath
         }
 
         // Output
-        double output = weights.OutputBias[0];
+        double output = weights.OutputBias;
         for (int j = 0; j < NnueConfig.H3; j++)
         {
             output += weights.OutputWeights[j] * forward.H3Activated[j];
@@ -156,7 +156,7 @@ public static class NnueMath
 
         // --- Output = OutputBias + Σx OutputWeights[x] × H3Activated[x]
         const double dOutput_dOutputBias = 1.0;
-        grad.OutputBias[0] += dLoss_dOutput * dOutput_dOutputBias;
+        grad.OutputBias += dLoss_dOutput * dOutput_dOutputBias;
 
         for (int x = 0; x < NnueConfig.H3; x++)
         {
@@ -166,7 +166,7 @@ public static class NnueMath
 
         // --- H3Activated[x] = CReLU(H3Sum[x]), H3Sum[x] = H3Bias[x] + Σy H3Weights[x][y] × H2Activated[y]
         // H2Activated[y] goes to every H3 neuron: its paths to the loss are summed in dLoss_dH2Activated[y]
-        var dLoss_dH2Activated = new NnueH2Values();
+        var dLoss_dH2Activated = new InlineArrayNnueH2<double>();
 
         for (int x = 0; x < NnueConfig.H3; x++)
         {
@@ -195,10 +195,10 @@ public static class NnueMath
         // H1 is stored per color; Stm and NotStm name the same values from the side to move's view (references, no copy)
         int stmColor = Color.White;
         int notStmColor = Color.Black;
-        ref readonly NnueH1Values h1StmSum = ref forward.H1WhiteSum;
-        ref readonly NnueH1Values h1NotStmSum = ref forward.H1BlackSum;
-        ref readonly NnueH1Values h1StmActivated = ref forward.H1WhiteActivated;
-        ref readonly NnueH1Values h1NotStmActivated = ref forward.H1BlackActivated;
+        ref readonly InlineArrayNnueH1<double> h1StmSum = ref forward.H1WhiteSum;
+        ref readonly InlineArrayNnueH1<double> h1NotStmSum = ref forward.H1BlackSum;
+        ref readonly InlineArrayNnueH1<double> h1StmActivated = ref forward.H1WhiteActivated;
+        ref readonly InlineArrayNnueH1<double> h1NotStmActivated = ref forward.H1BlackActivated;
         if (!position.WhiteToMove)
         {
             stmColor = Color.Black;
@@ -212,8 +212,8 @@ public static class NnueMath
         // --- H2Activated[y] = CReLU(H2Sum[y]),
         //     H2Sum[y] = H2Bias[y] + Σj H2WeightsStm[y][j] × H1StmActivated[j] + Σj H2WeightsNotStm[y][j] × H1NotStmActivated[j]
         // Every H1 value goes to every H2 neuron: its paths are summed the same way
-        var dLoss_dH1StmActivated = new NnueH1Values();
-        var dLoss_dH1NotStmActivated = new NnueH1Values();
+        var dLoss_dH1StmActivated = new InlineArrayNnueH1<double>();
+        var dLoss_dH1NotStmActivated = new InlineArrayNnueH1<double>();
 
         for (int y = 0; y < NnueConfig.H2; y++)
         {
@@ -245,8 +245,8 @@ public static class NnueMath
         // --- H1StmActivated[j] = CReLU(H1StmSum[j]),
         //     H1StmSum[j] = InputBias[j] + Σ InputWeights[input][j] of the pieces on the board; the same for NotStm
         // Both sides use the same InputBias and InputWeights: both shares are added to the same gradient
-        var dLoss_dH1StmSum = new NnueH1Values();
-        var dLoss_dH1NotStmSum = new NnueH1Values();
+        var dLoss_dH1StmSum = new InlineArrayNnueH1<double>();
+        var dLoss_dH1NotStmSum = new InlineArrayNnueH1<double>();
 
         for (int j = 0; j < NnueConfig.H1; j++)
         {

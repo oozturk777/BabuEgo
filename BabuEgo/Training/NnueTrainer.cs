@@ -14,6 +14,10 @@ public static class NnueTrainer
     private const int ProgressBatches = 50;     // print progress every this many batches
     private const string LastSuffix = ".last";
 
+    // Static: too big for the stack (see NnueWeights)
+    private static NnueWeights weights;
+    private static NnueWeights grad;      // the gradient of every weight, summed over a batch
+
     public static void Run(string dataPath, string networkPath, int maxEpochs, int seed, Action<string> output)
     {
         if (!File.Exists(dataPath))
@@ -27,9 +31,7 @@ public static class NnueTrainer
         TrainingPosition[] validation = data.Validation;
         output($"info string nnuetrain train {train.Length} validation {validation.Length} batch {NnueConfig.BatchSize} lr {NnueConfig.LearningRate} K {NnueConfig.EvalK} lambda {NnueConfig.Lambda}");
 
-        var weights = new NnueWeights();
         weights.Randomize(seed);
-        var grad = new NnueWeights();   // the gradient of every weight, summed over a batch
         var adam = new NnueAdam();
         var random = new Random(seed + 1);
 

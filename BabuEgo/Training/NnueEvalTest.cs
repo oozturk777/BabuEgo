@@ -19,6 +19,8 @@ public static class NnueEvalTest
     private const double SpeedSeconds = 2.0;
     private const int TwoPlyPositions = 1000;   // replies too: two updates in a row
 
+    private static NnueWeights trainerWeights;   // static: too big for the stack (see NnueWeights)
+
     public static void Run(string networkPath, string dataPath, int positionCount, Action<string> output)
     {
         if (!File.Exists(networkPath) || !File.Exists(dataPath))
@@ -27,7 +29,7 @@ public static class NnueEvalTest
             return;
         }
 
-        NnueWeights trainerWeights = NnueFile.Load(networkPath);
+        NnueFile.Load(networkPath, out trainerWeights);
         NnueEval.Load(networkPath);
 
         var positions = new List<Pos>();

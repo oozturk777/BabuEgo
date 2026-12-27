@@ -13,8 +13,8 @@ public sealed class NnueAdam
     private const double Beta2 = 0.999;
     private const double Epsilon = 1e-8;
 
-    private readonly NnueWeights m = new NnueWeights();
-    private readonly NnueWeights v = new NnueWeights();
+    private NnueWeights m;   // not readonly: Values() would work on a copy
+    private NnueWeights v;
     private long steps;
 
     public void Step(ref NnueWeights weights, in NnueWeights grad, int batchSize, double learningRate)
@@ -23,38 +23,21 @@ public sealed class NnueAdam
         double correction1 = 1.0 - Math.Pow(Beta1, steps);
         double correction2 = 1.0 - Math.Pow(Beta2, steps);
 
-        var weightGroups = weights.Groups().ToList();
-        var gradGroups = grad.Groups().ToList();
-        var mGroups = m.Groups().ToList();
-        var vGroups = v.Groups().ToList();
+        // Every weight, its gradient, M and V have the same index i
+        Span<double> weightValues = weights.Values();
+        ReadOnlySpan<double> gradValues = grad.ReadValues();
+        Span<double> mValues = m.Values();
+        Span<double> vValues = v.Values();
 
-        for (int group = 0; group < weightGroups.Count; group++)
+        for (int i = 0; i < weightValues.Length; i++)
         {
-            double[][] weightRows = weightGroups[group].Rows;
-            double[][] gradRows = gradGroups[group].Rows;
-            double[][] mRows = mGroups[group].Rows;
-            double[][] vRows = vGroups[group].Rows;
+            double g = gradValues[i] / batchSize;
+            mValues[i] = Beta1 * mValues[i] + (1.0 - Beta1) * g;
+            vValues[i] = Beta2 * vValues[i] + (1.0 - Beta2) * g * g;
 
-            for (int row = 0; row < weightRows.Length; row++)
-            {
-                double[] weightRow = weightRows[row];
-                double[] gradients = gradRows[row];
-                double[] mRow = mRows[row];
-                double[] vRow = vRows[row];
-
-                for (int i = 0; i < weightRow.Length; i++)
-                {
-                    double g = gradients[i] / batchSize;
-                    mRow[i] = Beta1 * mRow[i] + (1.0 - Beta1) * g;
-                    vRow[i] = Beta2 * vRow[i] + (1.0 - Beta2) * g * g;
-
-                    double mHat = mRow[i] / correction1;
-                    double vHat = vRow[i] / correction2;
-                    weightRow[i] -= learningRate * mHat / (Math.Sqrt(vHat) + Epsilon);
-                }
-
-            }
-
+            double mHat = mValues[i] / correction1;
+            double vHat = vValues[i] / correction2;
+            weightValues[i] -= learningRate * mHat / (Math.Sqrt(vHat) + Epsilon);
         }
 
         weights.ClipHiddenWeights(NnueConfig.HiddenWeightLimit);

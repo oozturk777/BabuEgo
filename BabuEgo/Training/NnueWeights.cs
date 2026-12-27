@@ -1,3 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace BabuEgo;
 
 // One number for every weight and bias of the network. The same type holds the weights themselves,
@@ -9,58 +13,52 @@ namespace BabuEgo;
 //                          +--> H2 --H3Weights--> H3 --OutputWeights--> output
 //   H1 notStm --H2WeightsNotStm--+
 //
-// A struct of references to arrays: a copy shares the arrays, it does not duplicate the numbers.
-// Always create it with new NnueWeights(): default(NnueWeights) has no arrays.
-// Passed with "in" where it is only read, with "ref" where its numbers change.
-//
 // Matrices are stored as rows: Weights[to][from]; InputWeights[input][H1] (one row per input,
 // so an active input adds one row to the accumulator).
-public readonly struct NnueWeights
+//
+// All numbers are inside the struct (inline arrays, no heap arrays), so "in NnueWeights" really is
+// read-only. It is big (about 200 KB with H1 = 32), therefore:
+//   - keep it in a static field or a class field, never in a local variable (the stack is about 1 MB),
+//   - pass it with in / ref / out, never by value (that copies everything),
+//   - methods that only read are marked readonly: on an "in" parameter any other method would
+//     silently work on a copy.
+public struct NnueWeights
 {
-    public readonly double[][] InputWeights = NewMatrix(NnueConfig.Inputs, NnueConfig.H1);
-    public readonly double[] InputBias = new double[NnueConfig.H1];
+    // The order of the fields is the order in the network file (NnueFile)
+    public InlineArrayNnueInputs<InlineArrayNnueH1<double>> InputWeights;
+    public InlineArrayNnueH1<double> InputBias;
 
-    public readonly double[][] H2WeightsStm = NewMatrix(NnueConfig.H2, NnueConfig.H1);
-    public readonly double[][] H2WeightsNotStm = NewMatrix(NnueConfig.H2, NnueConfig.H1);
-    public readonly double[] H2Bias = new double[NnueConfig.H2];
+    public InlineArrayNnueH2<InlineArrayNnueH1<double>> H2WeightsStm;
+    public InlineArrayNnueH2<InlineArrayNnueH1<double>> H2WeightsNotStm;
+    public InlineArrayNnueH2<double> H2Bias;
 
-    public readonly double[][] H3Weights = NewMatrix(NnueConfig.H3, NnueConfig.H2);
-    public readonly double[] H3Bias = new double[NnueConfig.H3];
+    public InlineArrayNnueH3<InlineArrayNnueH2<double>> H3Weights;
+    public InlineArrayNnueH3<double> H3Bias;
 
-    public readonly double[] OutputWeights = new double[NnueConfig.H3];
-    public readonly double[] OutputBias = new double[1];   // one value; an array so every parameter is in a row
+    public InlineArrayNnueH3<double> OutputWeights;
+    public double OutputBias;
 
-    // All numbers 0 (the field initializers above create the arrays)
-    public NnueWeights()
+    // How many doubles the struct holds
+    public static int Count => Unsafe.SizeOf<NnueWeights>() / sizeof(double);
+
+    // All numbers in one row, in field order (every field consists of doubles, without gaps)
+    [UnscopedRef]
+    public Span<double> Values()
     {
+        return MemoryMarshal.CreateSpan(ref Unsafe.As<NnueWeights, double>(ref this), Count);
     }
 
-    // Every parameter as named groups of rows (same order in every instance)
-    public IEnumerable<(string Name, double[][] Rows)> Groups()
+    // The same, only to read
+    [UnscopedRef]
+    public readonly ReadOnlySpan<double> ReadValues()
     {
-        yield return ("InputWeights", InputWeights);
-        yield return ("InputBias", new[] { InputBias });
-        yield return ("H2WeightsStm", H2WeightsStm);
-        yield return ("H2WeightsNotStm", H2WeightsNotStm);
-        yield return ("H2Bias", new[] { H2Bias });
-        yield return ("H3Weights", H3Weights);
-        yield return ("H3Bias", new[] { H3Bias });
-        yield return ("OutputWeights", new[] { OutputWeights });
-        yield return ("OutputBias", new[] { OutputBias });
+        return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<NnueWeights, double>(ref Unsafe.AsRef(in this)), Count);
     }
 
     // All values to 0 (used for the gradients before every batch)
     public void Clear()
     {
-        foreach ((string _, double[][] rows) in Groups())
-        {
-            foreach (double[] row in rows)
-            {
-                Array.Clear(row);
-            }
-
-        }
-
+        Values().Clear();
     }
 
     // Random start: uniform in ±limit, biases 0.
@@ -75,61 +73,63 @@ public readonly struct NnueWeights
         double h3Limit = Math.Sqrt(6.0 / NnueConfig.H2);
         double outputLimit = Math.Sqrt(6.0 / NnueConfig.H3);
 
-        Fill(InputWeights, random, inputLimit);
-        Fill(H2WeightsStm, random, h2Limit);
-        Fill(H2WeightsNotStm, random, h2Limit);
-        Fill(H3Weights, random, h3Limit);
-        Fill(new[] { OutputWeights }, random, outputLimit);
+        Clear();
 
-        Array.Clear(InputBias);
-        Array.Clear(H2Bias);
-        Array.Clear(H3Bias);
-        Array.Clear(OutputBias);
+        for (int input = 0; input < NnueConfig.Inputs; input++)
+        {
+            Fill(InputWeights[input], random, inputLimit);
+        }
+
+        for (int y = 0; y < NnueConfig.H2; y++)
+        {
+            Fill(H2WeightsStm[y], random, h2Limit);
+        }
+
+        for (int y = 0; y < NnueConfig.H2; y++)
+        {
+            Fill(H2WeightsNotStm[y], random, h2Limit);
+        }
+
+        for (int x = 0; x < NnueConfig.H3; x++)
+        {
+            Fill(H3Weights[x], random, h3Limit);
+        }
+
+        Fill(OutputWeights, random, outputLimit);
     }
 
     // Keeps the weights that become int8 in the engine (H2, H3, output) inside ±limit
     public void ClipHiddenWeights(double limit)
     {
-        Clip(H2WeightsStm, limit);
-        Clip(H2WeightsNotStm, limit);
-        Clip(H3Weights, limit);
-        Clip(new[] { OutputWeights }, limit);
+        for (int y = 0; y < NnueConfig.H2; y++)
+        {
+            Clip(H2WeightsStm[y], limit);
+            Clip(H2WeightsNotStm[y], limit);
+        }
+
+        for (int x = 0; x < NnueConfig.H3; x++)
+        {
+            Clip(H3Weights[x], limit);
+        }
+
+        Clip(OutputWeights, limit);
     }
 
-    private static void Clip(double[][] rows, double limit)
+    private static void Clip(Span<double> row, double limit)
     {
-        foreach (double[] row in rows)
+        for (int i = 0; i < row.Length; i++)
         {
-            for (int i = 0; i < row.Length; i++)
-            {
-                row[i] = Math.Clamp(row[i], -limit, limit);
-            }
-
+            row[i] = Math.Clamp(row[i], -limit, limit);
         }
 
     }
 
-    private static void Fill(double[][] rows, Random random, double limit)
+    private static void Fill(Span<double> row, Random random, double limit)
     {
-        foreach (double[] row in rows)
+        for (int i = 0; i < row.Length; i++)
         {
-            for (int i = 0; i < row.Length; i++)
-            {
-                row[i] = (random.NextDouble() * 2.0 - 1.0) * limit;
-            }
-
+            row[i] = (random.NextDouble() * 2.0 - 1.0) * limit;
         }
 
-    }
-
-    private static double[][] NewMatrix(int rows, int columns)
-    {
-        var matrix = new double[rows][];
-        for (int i = 0; i < rows; i++)
-        {
-            matrix[i] = new double[columns];
-        }
-
-        return matrix;
     }
 }
