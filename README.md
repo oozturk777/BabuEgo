@@ -6,7 +6,7 @@ Author: Orhan Öztürk, with AI assistance.
 
 ## Status
 
-Version **0007**. See [CHANGELOG.md](CHANGELOG.md) for what each version contains,
+Version **0008**. See [CHANGELOG.md](CHANGELOG.md) for what each version contains,
 and the [Releases](../../releases) page for each version's test result against the previous one.
 Every new version is accepted only after an Elo test against the previous one.
 
@@ -22,7 +22,8 @@ Every new version is accepted only after an Elo test against the previous one.
 - Principal variation search (zero window for every move after the first)
 - Aspiration windows (from depth 4, ±25, widened on fail low / high)
 - Null move pruning (R = 3)
-- Late move reductions (logarithmic table, re-searched at full depth if the move beats alpha)
+- Late move reductions (logarithmic table, adjusted by history and by an "improving" flag; losing captures too;
+  re-searched at full depth if the move beats alpha)
 - Shallow-node pruning: reverse futility, futility, late move pruning, SEE pruning
 - Static exchange evaluation (SEE), cross-checked against a brute-force exchange search
 - A stopped iteration still counts: a root move proven better than the previous best is played
@@ -37,14 +38,16 @@ Every new version is accepted only after an Elo test against the previous one.
 
 **Evaluation**
 - Hand-made: material + rule-based piece-square tables, blended by game phase
+- Own NNUE (experimental, off by default): trained only on the engine's own games, see [docs/NNUE.md](docs/NNUE.md)
 
 **Time control**
 - movetime, wtime/btime/winc/binc/movestogo, infinite
 
-**Strength** (each version tested against the previous one, 5 s + 0.5 s)
+**Strength** (each version tested against the previous one, 5 s + 0.5 s; 0008: 10 s + 0.1 s)
 
 | Version | vs previous | Elo |
 |---|---|---|
+| 0008 | 0007 | +18 ± 12 |
 | 0007 | 0006 | +173 ± 91 |
 | 0006 | 0005 | +35 ± 45 |
 | 0005 | 0004 | +147 ± 79 |
@@ -53,9 +56,7 @@ Every new version is accepted only after an Elo test against the previous one.
 | 0002 | 0001 | +195 ± 69 |
 | 0001 | material only | +52 ± 68 |
 
-**Planned next**: an "improving" flag and finer late move reductions (history-based, losing
-captures), capture history; later a stronger evaluation and an own NNUE trained on the engine's
-own games.
+**Planned next**: a stronger own NNUE, trained on new games of this version.
 
 ## Using the engine
 
@@ -64,7 +65,7 @@ Download `BabuEgo.exe` from the [Releases](../../releases) page and add it to a 
 
 Requires the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
 
-UCI option: `Hash` (MB, default 16).
+UCI options: `Hash` (MB, default 16), `MoveOverhead` (ms, default 30), `EvalFile` (own network file, default none).
 
 Besides the standard UCI commands the engine understands these debug commands:
 
@@ -97,6 +98,42 @@ Versions are numbered 0001, 0002, ... The same number is used for the git tag an
 
 All versions, newest first. The same text is on each version's [release](../../releases) page.
 
+### BabuEgo 0008
+
+Finer late move reductions, and the tools to train the engine's own NNUE (off by default).
+
+#### Changes
+- Late move reductions by history: a quiet move with good history is reduced less, one with bad
+  history more (one ply per 8192 points of from-to history + both continuation histories)
+- "Improving": the static evaluation is compared with the one two plies earlier; if it has not
+  risen, late quiet moves are reduced one ply more
+- Late captures and promotions that lose material (SEE < 0) and do not give check are reduced too:
+  half the table value, at least one ply
+- Killers and the counter move are still not reduced
+- Fix: a clock at 0 or below was taken for "no clock" and searched without a limit;
+  the engine now moves at once
+- UCI option `MoveOverhead` (ms, default 30)
+- Own NNUE, generation 0 (experimental): self-play data (`datagen`), data filter, trainer and gradient
+  check, network 768 → 32 → 16 → 16 → 1 evaluated with SSE2. No network is included: without the UCI option
+  `EvalFile` the hand-made evaluation is used, as in 0007. Design: docs/NNUE.md
+- Bench: 27059 (0007: 29328)
+
+#### Test vs 0007
+
+| | |
+|---|---|
+| Games | 1864 |
+| Result (W – L – D) | 620 – 522 – 722 |
+| Score | 52.6 % |
+| Elo | +18 ± 12 |
+| Time forfeits | none |
+| Time control | 10 s + 0.1 s, Hash 32 MB, Karpov.pgn openings |
+| SPRT | not used; match stopped at 1864 games with a clear lead |
+
+The opponent was the 0007 search with the clock fix. Before that, each change was tested alone
+against it over 600 games (± 22 each): losing captures +17, history +14, improving +13.
+
+---
 ### BabuEgo 0007
 
 Move ordering learned from the search (history bonus / penalty, counter moves, continuation history),

@@ -4,6 +4,22 @@ Versions are numbered 0001, 0002, ... The same number is used for the git tag an
 (`BabuEgo_0001`), the UCI name (`id name BabuEgo 0001`) and the build folder (`BabuEgo_0001\`).
 Every version after 0001 is accepted only after an Elo test against the previous one.
 
+## 0008 – Finer late move reductions, own NNUE tools (2026-12-27)
+
+Test vs 0007 (its search with the clock fix): +18 ± 12 Elo after 1864 games (620 – 522 – 722), 10 s + 0.1 s.
+
+- LMR: quiet reduction − history score / (QuietHistory.Max / 2); +1 ply if the static evaluation is not
+  above the one two plies earlier; kept between 0 and depth − 2
+- LMR for late captures / promotions with SEE < 0 that do not give check: max(table / 2, 1)
+- Search stack holds the static evaluation of every ply
+- Fix: a clock at 0 or below meant "no clock" (`SearchLimits.HasClock`)
+- UCI: `MoveOverhead` (default 30 ms), `EvalFile`
+- Training folder: `datagen`, `datafilter`, `nnuetrain`, `nnuegradcheck`, `nnueevaltest`, `nnuefitk`;
+  `NnueWeights`, `NnueMath.Forward` / `CalcGrads`, `NnueAdam`; own network evaluation `NnueEval`
+  (float, SSE2, incremental H1), off without a network
+- Tested and left out: improving in RFP / LMP, capture history, LMR after a TT capture, killers / counter move
+  reduced less, time management by best-move stability
+- Bench: 27059
 ## 0007 – History package, principal variation search, TT in quiescence (2026-12-23)
 
 Test vs 0006: +173 ± 91 Elo, SPRT (0, 30) passed after 39 games (21 – 3 – 15; details in the release notes).
