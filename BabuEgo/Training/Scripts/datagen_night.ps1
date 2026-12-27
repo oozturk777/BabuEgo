@@ -30,6 +30,9 @@ for ($s = $Seed; ; $s++) {
     $p = [System.Diagnostics.Process]::Start($psi)
     $p.ProcessorAffinity = [IntPtr]$Affinity
     $p.PriorityClass = "BelowNormal"
+    # An empty line first: depending on the console, Windows PowerShell puts a byte order mark before the
+    # first line it writes, and the engine would not recognize that command (the network was not loaded)
+    $p.StandardInput.WriteLine("")
     if ($Network) {
         $p.StandardInput.WriteLine("setoption name EvalFile value $Network")
     }
