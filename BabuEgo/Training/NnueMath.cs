@@ -1,7 +1,7 @@
 namespace BabuEgo;
 
-// Forward pass, loss and gradients of the network for one position (plain loops: this is the
-// reference version; a faster one must give the same numbers).
+// Forward pass, loss and gradients of the network for one position. The loops over a whole row
+// (an input row, the weights of one neuron) are in SIMD.
 //
 //   p    = sigmoid(output × OutputScale / EvalK)                      predicted win probability
 //   t    = Lambda × sigmoid(score / EvalK) + (1 − Lambda) × result     target
@@ -46,30 +46,20 @@ public static class NnueMath
         forward = new NnueForward();
 
         // H1: bias + one row per piece, once from white's and once from black's point of view
-        for (int j = 0; j < NnueConfig.H1; j++)
-        {
-            forward.H1WhiteSum[j] = weights.InputBias[j];
-            forward.H1BlackSum[j] = weights.InputBias[j];
-        }
+        forward.H1WhiteSum = weights.InputBias;
+        forward.H1BlackSum = weights.InputBias;
 
         for (int f = 0; f < position.FeatureCount; f++)
         {
             int whiteInput = NnueConfig.IndexFor(Color.White, position.Features[f]);
             int blackInput = NnueConfig.IndexFor(Color.Black, position.Features[f]);
 
-            for (int j = 0; j < NnueConfig.H1; j++)
-            {
-                forward.H1WhiteSum[j] += weights.InputWeights[whiteInput][j];
-                forward.H1BlackSum[j] += weights.InputWeights[blackInput][j];
-            }
-
+            SIMD.Add(forward.H1WhiteSum, weights.InputWeights[whiteInput]);
+            SIMD.Add(forward.H1BlackSum, weights.InputWeights[blackInput]);
         }
 
-        for (int j = 0; j < NnueConfig.H1; j++)
-        {
-            forward.H1WhiteActivated[j] = CReLU(forward.H1WhiteSum[j]);
-            forward.H1BlackActivated[j] = CReLU(forward.H1BlackSum[j]);
-        }
+        SIMD.CReLU(forward.H1WhiteSum, forward.H1WhiteActivated);
+        SIMD.CReLU(forward.H1BlackSum, forward.H1BlackActivated);
 
         // H2: the side to move's H1 output meets H2WeightsStm, the other side's H2WeightsNotStm; one bias.
         // References to the accumulators (no copy): white's first, swapped when black is to move.
@@ -83,38 +73,23 @@ public static class NnueMath
 
         for (int i = 0; i < NnueConfig.H2; i++)
         {
-            double sum = weights.H2Bias[i];
-            for (int j = 0; j < NnueConfig.H1; j++)
-            {
-                sum += weights.H2WeightsStm[i][j] * stmActivated[j];
-                sum += weights.H2WeightsNotStm[i][j] * notStmActivated[j];
-            }
-
-            forward.H2Sum[i] = sum;
-            forward.H2Activated[i] = CReLU(sum);
+            forward.H2Sum[i] = weights.H2Bias[i]
+                               + SIMD.Dot(weights.H2WeightsStm[i], stmActivated)
+                               + SIMD.Dot(weights.H2WeightsNotStm[i], notStmActivated);
         }
+
+        SIMD.CReLU(forward.H2Sum, forward.H2Activated);
 
         // H3
         for (int i = 0; i < NnueConfig.H3; i++)
         {
-            double sum = weights.H3Bias[i];
-            for (int j = 0; j < NnueConfig.H2; j++)
-            {
-                sum += weights.H3Weights[i][j] * forward.H2Activated[j];
-            }
-
-            forward.H3Sum[i] = sum;
-            forward.H3Activated[i] = CReLU(sum);
+            forward.H3Sum[i] = weights.H3Bias[i] + SIMD.Dot(weights.H3Weights[i], forward.H2Activated);
         }
+
+        SIMD.CReLU(forward.H3Sum, forward.H3Activated);
 
         // Output
-        double output = weights.OutputBias;
-        for (int j = 0; j < NnueConfig.H3; j++)
-        {
-            output += weights.OutputWeights[j] * forward.H3Activated[j];
-        }
-
-        forward.Output = output;
+        forward.Output = weights.OutputBias + SIMD.Dot(weights.OutputWeights, forward.H3Activated);
     }
 
     // Predicted win probability of the side to move
@@ -142,6 +117,9 @@ public static class NnueMath
     //   by its bias?                       1                               -> the gradient of the bias
     //   by its weight?                     the Activated next to it        -> the gradient of the weight
     //   by the previous layer's Activated? the weight next to it           -> carried on to the previous layer
+    //
+    // The last two are whole rows (one value per neuron): SIMD.AddScaled(sum, row, factor) is
+    // sum[i] += factor × row[i] for the whole row.
     public static void CalcGrads(in NnueWeights weights, in TrainingPosition position, in NnueForward forward,
                                  ref NnueWeights grad)
     {
@@ -158,11 +136,8 @@ public static class NnueMath
         const double dOutput_dOutputBias = 1.0;
         grad.OutputBias += dLoss_dOutput * dOutput_dOutputBias;
 
-        for (int x = 0; x < NnueConfig.H3; x++)
-        {
-            double dOutput_dOutputWeights = forward.H3Activated[x];
-            grad.OutputWeights[x] += dLoss_dOutput * dOutput_dOutputWeights;
-        }
+        ref readonly InlineArrayNnueH3<double> dOutput_dOutputWeights = ref forward.H3Activated;
+        SIMD.AddScaled(grad.OutputWeights, dOutput_dOutputWeights, dLoss_dOutput);
 
         // --- H3Activated[x] = CReLU(H3Sum[x]), H3Sum[x] = H3Bias[x] + Σy H3Weights[x][y] × H2Activated[y]
         // H2Activated[y] goes to every H3 neuron: its paths to the loss are summed in dLoss_dH2Activated[y]
@@ -181,15 +156,11 @@ public static class NnueMath
             const double dH3Sum_dH3Bias = 1.0;
             grad.H3Bias[x] += dLoss_dH3Sum * dH3Sum_dH3Bias;
 
-            for (int y = 0; y < NnueConfig.H2; y++)
-            {
-                double dH3Sum_dH3Weights = forward.H2Activated[y];
-                grad.H3Weights[x][y] += dLoss_dH3Sum * dH3Sum_dH3Weights;
+            ref readonly InlineArrayNnueH2<double> dH3Sum_dH3Weights = ref forward.H2Activated;
+            SIMD.AddScaled(grad.H3Weights[x], dH3Sum_dH3Weights, dLoss_dH3Sum);
 
-                double dH3Sum_dH2Activated = weights.H3Weights[x][y];
-                dLoss_dH2Activated[y] += dLoss_dH3Sum * dH3Sum_dH2Activated;
-            }
-
+            ref readonly InlineArrayNnueH2<double> dH3Sum_dH2Activated = ref weights.H3Weights[x];
+            SIMD.AddScaled(dLoss_dH2Activated, dH3Sum_dH2Activated, dLoss_dH3Sum);
         }
 
         // H1 is stored per color; Stm and NotStm name the same values from the side to move's view (references, no copy)
@@ -227,19 +198,15 @@ public static class NnueMath
             const double dH2Sum_dH2Bias = 1.0;
             grad.H2Bias[y] += dLoss_dH2Sum * dH2Sum_dH2Bias;
 
-            for (int j = 0; j < NnueConfig.H1; j++)
-            {
-                double dH2Sum_dH2WeightsStm = h1StmActivated[j];
-                double dH2Sum_dH2WeightsNotStm = h1NotStmActivated[j];
-                grad.H2WeightsStm[y][j] += dLoss_dH2Sum * dH2Sum_dH2WeightsStm;
-                grad.H2WeightsNotStm[y][j] += dLoss_dH2Sum * dH2Sum_dH2WeightsNotStm;
+            ref readonly InlineArrayNnueH1<double> dH2Sum_dH2WeightsStm = ref h1StmActivated;
+            ref readonly InlineArrayNnueH1<double> dH2Sum_dH2WeightsNotStm = ref h1NotStmActivated;
+            SIMD.AddScaled(grad.H2WeightsStm[y], dH2Sum_dH2WeightsStm, dLoss_dH2Sum);
+            SIMD.AddScaled(grad.H2WeightsNotStm[y], dH2Sum_dH2WeightsNotStm, dLoss_dH2Sum);
 
-                double dH2Sum_dH1StmActivated = weights.H2WeightsStm[y][j];
-                double dH2Sum_dH1NotStmActivated = weights.H2WeightsNotStm[y][j];
-                dLoss_dH1StmActivated[j] += dLoss_dH2Sum * dH2Sum_dH1StmActivated;
-                dLoss_dH1NotStmActivated[j] += dLoss_dH2Sum * dH2Sum_dH1NotStmActivated;
-            }
-
+            ref readonly InlineArrayNnueH1<double> dH2Sum_dH1StmActivated = ref weights.H2WeightsStm[y];
+            ref readonly InlineArrayNnueH1<double> dH2Sum_dH1NotStmActivated = ref weights.H2WeightsNotStm[y];
+            SIMD.AddScaled(dLoss_dH1StmActivated, dH2Sum_dH1StmActivated, dLoss_dH2Sum);
+            SIMD.AddScaled(dLoss_dH1NotStmActivated, dH2Sum_dH1NotStmActivated, dLoss_dH2Sum);
         }
 
         // --- H1StmActivated[j] = CReLU(H1StmSum[j]),
@@ -268,14 +235,9 @@ public static class NnueMath
             int stmInput = NnueConfig.IndexFor(stmColor, position.Features[f]);
             int notStmInput = NnueConfig.IndexFor(notStmColor, position.Features[f]);
 
-            const double dH1StmSum_dInputWeights = 1.0;
-            const double dH1NotStmSum_dInputWeights = 1.0;
-            for (int j = 0; j < NnueConfig.H1; j++)
-            {
-                grad.InputWeights[stmInput][j] += dLoss_dH1StmSum[j] * dH1StmSum_dInputWeights;
-                grad.InputWeights[notStmInput][j] += dLoss_dH1NotStmSum[j] * dH1NotStmSum_dInputWeights;
-            }
-
+            // dH1StmSum_dInputWeights = dH1NotStmSum_dInputWeights = 1: the rows are added as they are
+            SIMD.Add(grad.InputWeights[stmInput], dLoss_dH1StmSum);
+            SIMD.Add(grad.InputWeights[notStmInput], dLoss_dH1NotStmSum);
         }
 
     }
