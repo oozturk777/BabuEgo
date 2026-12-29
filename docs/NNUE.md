@@ -113,12 +113,14 @@ float dOutput = 2f * diff * prediction * (1f - prediction)
 - Optimizer: Adam (lr ≈ 1e-3, β1 = 0.9, β2 = 0.999, eps = 1e-8); gradients averaged over the batch.
 - Shuffle every epoch, `Random(1)`.
 - Clip H2 / H3 / Out weights to `±127 / QB` during training (int8 after quantization).
+- Clip H1 weights to `±1007 / QA` and H1 biases to `±1`: 32 weights + the bias always fit into the
+  int16 accumulator (32 × 1007 + 512 = 32736).
 - Tests: forward smoke test, color/rank mirror symmetry test, finite-difference gradient check.
 
 ## Quantization
 
 - Train in float, convert afterwards (quantization-aware training only if the loss is large).
-- `QA = 255`, `QB = 64`: H1 weights / biases int16 (× QA); H2 / H3 / Out weights int8 (× QB);
+- `QA = 512`, `QB = 64`: H1 weights / biases int16 (× QA); H2 / H3 / Out weights int8 (× QB);
   biases int32 (× QA · QB). Output: `cp = sumOut * Scale / (QA * QB)`.
 - Check: cp difference float vs integer on the same positions, then a match between them.
 
