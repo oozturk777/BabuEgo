@@ -1,13 +1,13 @@
 # BabuEgo – Changelog
 
 Versions are numbered 001, 002, ... The same number is used for the git tag and release
-(`BabuEgo_001`), the UCI name (`id name BabuEgo 001`) and the build folder (`BabuEgo_001\`).
-The development versions 0001 – 0008 below came before 001; their git tags are `dev_0001` – `dev_0008`.
+(`BabuEgo_009`), the UCI name (`id name BabuEgo 009`) and the build folder (`BabuEgo_009\`).
+The development versions 001 – 008 have the git tags `dev_001` – `dev_008`.
 Every version is accepted only after an Elo test against the previous one.
 
-## 0008 – Finer late move reductions, own NNUE tools (2026-12-27)
+## 008 – Finer late move reductions, own NNUE tools (2026-12-27)
 
-Test vs 0007 (its search with the clock fix): +18 ± 12 Elo after 1864 games (620 – 522 – 722), 10 s + 0.1 s.
+Test vs 007 (its search with the clock fix): +18 ± 12 Elo after 1864 games (620 – 522 – 722), 10 s + 0.1 s.
 
 - LMR: quiet reduction − history score / (QuietHistory.Max / 2); +1 ply if the static evaluation is not
   above the one two plies earlier; kept between 0 and depth − 2
@@ -21,9 +21,9 @@ Test vs 0007 (its search with the clock fix): +18 ± 12 Elo after 1864 games (62
 - Tested and left out: improving in RFP / LMP, capture history, LMR after a TT capture, killers / counter move
   reduced less, time management by best-move stability
 - Bench: 27059
-## 0007 – History package, principal variation search, TT in quiescence (2026-12-23)
+## 007 – History package, principal variation search, TT in quiescence (2026-12-23)
 
-Test vs 0006: +173 ± 91 Elo, SPRT (0, 30) passed after 39 games (21 – 3 – 15; details in the release notes).
+Test vs 006: +173 ± 91 Elo, SPRT (0, 30) passed after 39 games (21 – 3 – 15; details in the release notes).
 
 - `History` holds separate classes: `Killers`, `QuietHistory`, `CounterMoves`, `ContinuationHistory`
 - Quiet history: bonus for the cutoff move, penalty for the quiet moves searched before it;
@@ -43,9 +43,9 @@ Test vs 0006: +173 ± 91 Elo, SPRT (0, 30) passed after 39 games (21 – 3 – 1
   `Square.FileCount` …), `UndoInfo` → `UnmakeInfo`, `TTable.Probe` → `LookUp`
 - Bench: 29328
 
-## 0006 – Static exchange evaluation (2026-12-23)
+## 006 – Static exchange evaluation (2026-12-23)
 
-Test vs 0005: +35 ± 45 Elo after 149 games, SPRT (0, 15) not decided (LLR 0.79); accepted at
+Test vs 005: +35 ± 45 Elo after 149 games, SPRT (0, 15) not decided (LLR 0.79); accepted at
 the cut-off agreed in advance (Elo > 0). All four runs together (290 games): about +28 Elo.
 
 - `SEE` class: swap-list exchange on the target square, least valuable attacker first, x-rays
@@ -62,9 +62,9 @@ the cut-off agreed in advance (Elo > 0). All four runs together (290 games): abo
   not for checking moves: skipped if SEE < −100 · depth (quiet) or −20 · depth² (noisy)
 - Bench: 89534
 
-## 0005 – Reverse futility, futility and late move pruning (2026-12-23)
+## 005 – Reverse futility, futility and late move pruning (2026-12-23)
 
-Test vs 0004: +147 ± 79 Elo, SPRT (0, 30) passed after 55 games (details in the release notes).
+Test vs 004: +147 ± 79 Elo, SPRT (0, 30) passed after 55 games (details in the release notes).
 
 - Static evaluation computed once per node (not in check), shared by the pruning decisions
 - Reverse futility pruning: not on the PV, not in check, depth <= 6:
@@ -78,9 +78,9 @@ Test vs 0004: +147 ± 79 Elo, SPRT (0, 30) passed after 55 games (details in the
 - Style: an empty line after every if / else block
 - Bench: 254051
 
-## 0004 – Aspiration windows, late move reductions (2026-12-20)
+## 004 – Aspiration windows, late move reductions (2026-12-20)
 
-Test vs 0003: +134 ± 43 Elo, SPRT (0, 10) passed after 210 games (details in the release notes).
+Test vs 003: +134 ± 43 Elo, SPRT (0, 10) passed after 210 games (details in the release notes).
 
 - Aspiration windows: from depth 4, ±25 around the last score, doubled on a fail low / high,
   full window past 1000; not around mate scores
@@ -93,9 +93,9 @@ Test vs 0003: +134 ± 43 Elo, SPRT (0, 10) passed after 210 games (details in th
 - Known weakness: null move in zugzwang (e.g. Morphy's mate in 2 with 1.Ra6!) is now missed
 - Bench: 304566
 
-## 0003 – Null move, staged move generation, killers and history (2026-12-20)
+## 003 – Null move, staged move generation, killers and history (2026-12-20)
 
-Test vs 0002: +176 ± 62 Elo after 120 games; SPRT (0, 10) stopped early at LLR 1.87 with a clear lead (details in the release notes).
+Test vs 002: +176 ± 62 Elo after 120 games; SPRT (0, 10) stopped early at LLR 1.87 with a clear lead (details in the release notes).
 
 - Null move pruning: R = 3, from depth 3, not in check or without pieces,
   not twice in a row; a mate found after the pass is not trusted
@@ -108,9 +108,9 @@ Test vs 0002: +176 ± 62 Elo after 120 games; SPRT (0, 10) stopped early at LLR 
 - Renames: `BitOps.GetBit` → `IsSet`, `EnPassantSquare` → `EPSquare`
 - Bench: 899762
 
-## 0002 – Transposition table, repetition detection (2026-12-20)
+## 002 – Transposition table, repetition detection (2026-12-20)
 
-Test vs 0001: +195 ± 69 Elo, SPRT (0, 10) passed after 53 games (details in the release notes).
+Test vs 001: +195 ± 69 Elo, SPRT (0, 10) passed after 53 games (details in the release notes).
 
 - Transposition table (`TTable`): native memory aligned to the cache line, 1 MB – 64 GB,
   any size; lock-free 16-byte entries (key ^ data check) ready to be shared by several threads;
@@ -123,7 +123,7 @@ Test vs 0001: +195 ± 69 Elo, SPRT (0, 10) passed after 53 games (details in the
 - `bench [depth]` command: fixed positions, total node count
 - Bench: 1422552
 
-## 0001 – Starting point (2026-12-17)
+## 001 – Starting point (2026-12-17)
 
 No Elo test: first version, the base for all later tests.
 

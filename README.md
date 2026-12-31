@@ -6,8 +6,8 @@ Developed by Orhan Öztürk with AI assistance.
 
 ## Status
 
-The first release under this name will be **001**. The development versions 0001 – 0008 came before it:
-see [CHANGELOG.md](CHANGELOG.md) for what each one contains, and the release notes below for its test result.
+Version **008**; 009, the first release under this name, is in progress. See [CHANGELOG.md](CHANGELOG.md)
+for what each version contains, and the release notes below for its test result.
 Every new version is accepted only after an Elo test against the previous one.
 
 **Board and moves**
@@ -43,24 +43,24 @@ Every new version is accepted only after an Elo test against the previous one.
 **Time control**
 - movetime, wtime/btime/winc/binc/movestogo, infinite
 
-**Strength** (each version tested against the previous one, 5 s + 0.5 s; 0008: 10 s + 0.1 s)
+**Strength** (each version tested against the previous one, 5 s + 0.5 s; 008: 10 s + 0.1 s)
 
 | Version | vs previous | Elo |
 |---|---|---|
-| 0008 | 0007 | +18 ± 12 |
-| 0007 | 0006 | +173 ± 91 |
-| 0006 | 0005 | +35 ± 45 |
-| 0005 | 0004 | +147 ± 79 |
-| 0004 | 0003 | +134 ± 43 |
-| 0003 | 0002 | +176 ± 62 |
-| 0002 | 0001 | +195 ± 69 |
-| 0001 | material only | +52 ± 68 |
+| 008 | 007 | +18 ± 12 |
+| 007 | 006 | +173 ± 91 |
+| 006 | 005 | +35 ± 45 |
+| 005 | 004 | +147 ± 79 |
+| 004 | 003 | +134 ± 43 |
+| 003 | 002 | +176 ± 62 |
+| 002 | 001 | +195 ± 69 |
+| 001 | material only | +52 ± 68 |
 
 **Planned next**: a stronger own NNUE, trained on new games of this version.
 
 ## Using the engine
 
-Download `BabuEgo.exe` from the [Releases](../../releases) page (from version 001 on), or build it
+Download `BabuEgo.exe` from the [Releases](../../releases) page (from version 009 on), or build it
 as described below, and add it to a chess GUI
 (Arena, Cute Chess, BanksiaGUI, ...) as a **UCI** engine.
 
@@ -93,14 +93,14 @@ GNU General Public License v3.0, see [LICENSE.txt](LICENSE.txt).
 ## Versions
 
 Versions are numbered 001, 002, ... The same number is used for the git tag and release
-(`BabuEgo_001`) and the UCI name (`id name BabuEgo 001`). The development versions before 001
-have four digits and the git tags `dev_0001` – `dev_0008`.
+(`BabuEgo_009`) and the UCI name (`id name BabuEgo 009`). The development versions 001 – 008
+have the git tags `dev_001` – `dev_008`.
 
 ## Release notes
 
 All versions, newest first.
 
-### 0008
+### 008
 
 Finer late move reductions, and the tools to train the engine's own NNUE (off by default).
 
@@ -117,10 +117,10 @@ Finer late move reductions, and the tools to train the engine's own NNUE (off by
 - UCI option `MoveOverhead` (ms, default 30)
 - Own NNUE, generation 0 (experimental): self-play data (`datagen`), data filter, trainer and gradient
   check, network 768 → 32 → 16 → 16 → 1 evaluated with SSE2. No network is included: without the UCI option
-  `EvalFile` the hand-made evaluation is used, as in 0007. Design: docs/NNUE.md
-- Bench: 27059 (0007: 29328)
+  `EvalFile` the hand-made evaluation is used, as in 007. Design: docs/NNUE.md
+- Bench: 27059 (007: 29328)
 
-#### Test vs 0007
+#### Test vs 007
 
 | | |
 |---|---|
@@ -132,11 +132,11 @@ Finer late move reductions, and the tools to train the engine's own NNUE (off by
 | Time control | 10 s + 0.1 s, Hash 32 MB, Karpov.pgn openings |
 | SPRT | not used; match stopped at 1864 games with a clear lead |
 
-The opponent was the 0007 search with the clock fix. Before that, each change was tested alone
+The opponent was the 007 search with the clock fix. Before that, each change was tested alone
 against it over 600 games (± 22 each): losing captures +17, history +14, improving +13.
 
 ---
-### 0007
+### 007
 
 Move ordering learned from the search (history bonus / penalty, counter moves, continuation history),
 full principal variation search and the transposition table in quiescence.
@@ -160,9 +160,9 @@ full principal variation search and the transposition table in quiescence.
 - Clean-ups: named sizes instead of bare numbers (`Color.Count`, `Piece.Count`, `Square.Count` …),
   `UndoInfo` → `UnmakeInfo`, `TTable.Probe` → `LookUp`
 - Same depth with far fewer nodes: bench 10 from 3.79 million to 0.99 million nodes
-- Bench: 29328 (0006: 89534)
+- Bench: 29328 (006: 89534)
 
-#### Test vs 0006
+#### Test vs 006
 
 | | |
 |---|---|
@@ -176,7 +176,7 @@ full principal variation search and the transposition table in quiescence.
 
 ---
 
-### 0006
+### 006
 
 Static exchange evaluation (SEE).
 
@@ -192,9 +192,9 @@ Static exchange evaluation (SEE).
   or −20 per ply² (captures)
 - Captures of a piece worth at least the capturer skip the SEE computation (never < 0)
 - `Pos.AttackersTo`: attackers of a square for a given occupancy
-- Bench: 89534 (0005: 254051)
+- Bench: 89534 (005: 254051)
 
-#### Test vs 0005
+#### Test vs 005
 
 | | |
 |---|---|
@@ -202,7 +202,7 @@ Static exchange evaluation (SEE).
 | Result (W – L – D) | 56 – 41 – 52 |
 | Score | 55.0 % |
 | Elo | +35 ± 45 |
-| Time forfeits | 1 (lost by 0005) |
+| Time forfeits | 1 (lost by 005) |
 | Time control | 5 s + 0.5 s, Hash 32 MB, Karpov.pgn openings |
 | SPRT (0, 15) | not decided, LLR 0.79 (bounds ±2.94); stopped at the cut-off agreed in advance |
 
@@ -212,7 +212,7 @@ give 109 – 86 – 95, about +28 Elo.
 
 ---
 
-### 0005
+### 005
 
 Reverse futility, futility and late move pruning.
 
@@ -227,7 +227,7 @@ Reverse futility, futility and late move pruning.
   the previous best (or failed high) is played
 - Bench: 254051
 
-#### Test vs 0004
+#### Test vs 004
 
 | | |
 |---|---|
@@ -241,7 +241,7 @@ Reverse futility, futility and late move pruning.
 
 ---
 
-### 0004
+### 004
 
 Aspiration windows and late move reductions.
 
@@ -252,11 +252,11 @@ Aspiration windows and late move reductions.
   non-killer moves after the first 3 (4 in PV nodes), from depth 3, not in check and not giving check;
   reduced zero-window search, full re-search if it beats alpha
 - `MakeMove` takes an illegal move back itself and returns false; new `IsLegal`
-- Same time, deeper search: about 2–3 plies more than 0003 (startpos depth 8 → 11 in 3 s)
+- Same time, deeper search: about 2–3 plies more than 003 (startpos depth 8 → 11 in 3 s)
 - Known weakness: null move in zugzwang positions (e.g. Morphy's mate in 2, 1.Ra6!) is now missed
 - Bench: 304566
 
-#### Test vs 0003
+#### Test vs 003
 
 | | |
 |---|---|
@@ -264,13 +264,13 @@ Aspiration windows and late move reductions.
 | Result (W – L – D) | 118 – 41 – 51 |
 | Score | 68.3 % |
 | Elo | +134 ± 43 |
-| Time forfeits | 1 (lost by 0003) |
+| Time forfeits | 1 (lost by 003) |
 | Time control | 5 s + 0.5 s, Hash 32 MB, Karpov.pgn openings |
 | SPRT (0, 10) | H1 accepted, LLR 2.98 (bounds ±2.94) |
 
 ---
 
-### 0003
+### 003
 
 Null move pruning, staged move generation, killer moves and history heuristic.
 
@@ -282,7 +282,7 @@ Null move pruning, staged move generation, killer moves and history heuristic.
 - Killer moves (two per ply) and quiet history (`History` class)
 - Bench: 899762
 
-#### Test vs 0002
+#### Test vs 002
 
 | | |
 |---|---|
@@ -294,12 +294,12 @@ Null move pruning, staged move generation, killer moves and history heuristic.
 | Time control | 5 s + 0.5 s, Hash 32 MB, Karpov.pgn openings |
 | SPRT (0, 10) | stopped early at LLR 1.87 (bounds ±2.94) with a clear lead |
 
-Note: 17 games were lost on time (13 by 0002, 4 by 0003). Most came while other heavy
+Note: 17 games were lost on time (13 by 002, 4 by 003). Most came while other heavy
 processes were running on the test machine; without them the result is about the same.
 
 ---
 
-### 0002
+### 002
 
 Transposition table and repetition detection.
 
@@ -313,7 +313,7 @@ Transposition table and repetition detection.
 - `bench [depth]` command: fixed positions, total node count
 - Bench: 1422552
 
-#### Test vs 0001
+#### Test vs 001
 
 | | |
 |---|---|
@@ -326,7 +326,7 @@ Transposition table and repetition detection.
 
 ---
 
-### 0001 – Starting point
+### 001 – Starting point
 
 First version, the base for all later tests.
 
