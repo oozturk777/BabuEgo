@@ -1,13 +1,13 @@
 # BabuEgo
 
-A UCI chess engine written in C# (.NET 8).
+A UCI chess engine written from scratch in C# (.NET 8), the successor of the author's earlier engine Ynode.
 
-Author: Orhan Öztürk, with AI assistance.
+Developed by Orhan Öztürk with AI assistance.
 
 ## Status
 
-Version **0008**. See [CHANGELOG.md](CHANGELOG.md) for what each version contains,
-and the [Releases](../../releases) page for each version's test result against the previous one.
+The first release under this name will be **001**. The development versions 0001 – 0008 came before it:
+see [CHANGELOG.md](CHANGELOG.md) for what each one contains, and the release notes below for its test result.
 Every new version is accepted only after an Elo test against the previous one.
 
 **Board and moves**
@@ -60,7 +60,8 @@ Every new version is accepted only after an Elo test against the previous one.
 
 ## Using the engine
 
-Download `BabuEgo.exe` from the [Releases](../../releases) page and add it to a chess GUI
+Download `BabuEgo.exe` from the [Releases](../../releases) page (from version 001 on), or build it
+as described below, and add it to a chess GUI
 (Arena, Cute Chess, BanksiaGUI, ...) as a **UCI** engine.
 
 Requires the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
@@ -91,14 +92,15 @@ GNU General Public License v3.0, see [LICENSE.txt](LICENSE.txt).
 
 ## Versions
 
-Versions are numbered 0001, 0002, ... The same number is used for the git tag and release
-(`BabuEgo_0001`) and the UCI name (`id name BabuEgo 0001`).
+Versions are numbered 001, 002, ... The same number is used for the git tag and release
+(`BabuEgo_001`) and the UCI name (`id name BabuEgo 001`). The development versions before 001
+have four digits and the git tags `dev_0001` – `dev_0008`.
 
 ## Release notes
 
-All versions, newest first. The same text is on each version's [release](../../releases) page.
+All versions, newest first.
 
-### BabuEgo 0008
+### 0008
 
 Finer late move reductions, and the tools to train the engine's own NNUE (off by default).
 
@@ -134,7 +136,7 @@ The opponent was the 0007 search with the clock fix. Before that, each change wa
 against it over 600 games (± 22 each): losing captures +17, history +14, improving +13.
 
 ---
-### BabuEgo 0007
+### 0007
 
 Move ordering learned from the search (history bonus / penalty, counter moves, continuation history),
 full principal variation search and the transposition table in quiescence.
@@ -174,7 +176,7 @@ full principal variation search and the transposition table in quiescence.
 
 ---
 
-### BabuEgo 0006
+### 0006
 
 Static exchange evaluation (SEE).
 
@@ -210,7 +212,7 @@ give 109 – 86 – 95, about +28 Elo.
 
 ---
 
-### BabuEgo 0005
+### 0005
 
 Reverse futility, futility and late move pruning.
 
@@ -239,7 +241,7 @@ Reverse futility, futility and late move pruning.
 
 ---
 
-### BabuEgo 0004
+### 0004
 
 Aspiration windows and late move reductions.
 
@@ -268,7 +270,7 @@ Aspiration windows and late move reductions.
 
 ---
 
-### BabuEgo 0003
+### 0003
 
 Null move pruning, staged move generation, killer moves and history heuristic.
 
@@ -297,7 +299,7 @@ processes were running on the test machine; without them the result is about the
 
 ---
 
-### BabuEgo 0002
+### 0002
 
 Transposition table and repetition detection.
 
@@ -324,7 +326,7 @@ Transposition table and repetition detection.
 
 ---
 
-### BabuEgo 0001 – Starting point
+### 0001 – Starting point
 
 First version, the base for all later tests.
 

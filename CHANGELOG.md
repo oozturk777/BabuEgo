@@ -1,8 +1,9 @@
 # BabuEgo – Changelog
 
-Versions are numbered 0001, 0002, ... The same number is used for the git tag and release
-(`BabuEgo_0001`), the UCI name (`id name BabuEgo 0001`) and the build folder (`BabuEgo_0001\`).
-Every version after 0001 is accepted only after an Elo test against the previous one.
+Versions are numbered 001, 002, ... The same number is used for the git tag and release
+(`BabuEgo_001`), the UCI name (`id name BabuEgo 001`) and the build folder (`BabuEgo_001\`).
+The development versions 0001 – 0008 below came before 001; their git tags are `dev_0001` – `dev_0008`.
+Every version is accepted only after an Elo test against the previous one.
 
 ## 0008 – Finer late move reductions, own NNUE tools (2026-12-27)
 
