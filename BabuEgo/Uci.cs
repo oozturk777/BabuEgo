@@ -33,7 +33,7 @@ public static class Uci
                     Send($"id author {Author}");
                     Send($"option name Hash type spin default {TTable.DefaultMB} min {TTable.MinMB} max {TTable.MaxMB}");
                     Send($"option name MoveOverhead type spin default {Searcher.DefaultMoveOverhead} min {Searcher.MinMoveOverhead} max {Searcher.MaxMoveOverhead}");
-                    Send("option name EvalFile type string default <empty>");
+                    Send($"option name EvalFile type string default {Engine.EmbeddedNetwork}");
                     Send("uciok");
                     break;
 
@@ -164,8 +164,23 @@ public static class Uci
 
                     break;
 
+                case "nnuesplit":
+                    // nnuesplit <data> <folder> [seed]
+                    if (tokens.Length > 2)
+                    {
+                        int splitSeed = 1;
+                        if (tokens.Length > 3 && int.TryParse(tokens[3], out int parsedSplitSeed))
+                        {
+                            splitSeed = parsedSplitSeed;
+                        }
+
+                        engine.NnueSplit(tokens[1], tokens[2], splitSeed);
+                    }
+
+                    break;
+
                 case "nnuetrain":
-                    // nnuetrain <data> <network> [maxEpochs] [seed]
+                    // nnuetrain <folder> <network> [maxEpochs] [seed]
                     if (tokens.Length > 2)
                     {
                         int maxEpochs = NnueConfig.MaxEpochs;

@@ -31,11 +31,18 @@ public static class NnueFile
 
     public static void Load(string path, out NnueWeights weights)
     {
-        using var reader = new BinaryReader(File.OpenRead(path));
+        using FileStream stream = File.OpenRead(path);
+        Load(stream, path, out weights);
+    }
+
+    // The same from an open stream (the network inside the exe); 'name' is only for the error messages
+    public static void Load(Stream stream, string name, out NnueWeights weights)
+    {
+        using var reader = new BinaryReader(stream);
 
         if (reader.ReadUInt32() != Magic)
         {
-            throw new InvalidDataException($"{path} is not a YNN0 network");
+            throw new InvalidDataException($"{name} is not a YNN0 network");
         }
 
         int inputs = reader.ReadInt32();
@@ -44,7 +51,7 @@ public static class NnueFile
         int h3 = reader.ReadInt32();
         if (inputs != NnueConfig.Inputs || h1 != NnueConfig.H1 || h2 != NnueConfig.H2 || h3 != NnueConfig.H3)
         {
-            throw new InvalidDataException($"{path}: sizes {inputs}-{h1}-{h2}-{h3} do not match this build");
+            throw new InvalidDataException($"{name}: sizes {inputs}-{h1}-{h2}-{h3} do not match this build");
         }
 
         weights = default;

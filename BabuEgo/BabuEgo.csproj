@@ -9,4 +9,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- The network file in Net\ goes into the exe (keep only one there). It is not in the repository:
+       without it the build has no network and evaluates material only. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Net\*.nnue">
+      <LogicalName>%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace BabuEgo;
@@ -22,7 +23,35 @@ public sealed class Network
     public static Network Load(string path)
     {
         NnueFile.Load(path, out trained);
+        return FromTrained();
+    }
 
+    // Name of the network file inside the exe (put there by the build from Net\); "" if there is none
+    public static string EmbeddedName()
+    {
+        foreach (string name in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+        {
+            if (name.EndsWith(".nnue", StringComparison.OrdinalIgnoreCase))
+            {
+                return name;
+            }
+        }
+
+        return "";
+    }
+
+    // Reads the network inside the exe; 'name' comes from EmbeddedName
+    public static Network LoadEmbedded(string name)
+    {
+        using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
+                              ?? throw new FileNotFoundException($"no embedded network {name}");
+        NnueFile.Load(stream, name, out trained);
+        return FromTrained();
+    }
+
+    // The doubles just read, as float
+    private static Network FromTrained()
+    {
         return new Network
         {
             InputWeights = RowsToFloat<InlineArrayNnueH1<double>>(trained.InputWeights),

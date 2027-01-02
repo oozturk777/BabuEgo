@@ -66,7 +66,7 @@ as described below, and add it to a chess GUI
 
 Requires the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
 
-UCI options: `Hash` (MB, default 16), `MoveOverhead` (ms, default 30), `EvalFile` (own network file, default none).
+UCI options: `Hash` (MB, default 16), `MoveOverhead` (ms, default 30), `EvalFile` (network file; default `<embedded>`: the network inside the exe; `<material>`: no network).
 
 Besides the standard UCI commands the engine understands these debug commands:
 

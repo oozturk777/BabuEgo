@@ -111,7 +111,12 @@ float dOutput = 2f * diff * prediction * (1f - prediction)
 ```
 
 - Optimizer: Adam (lr ≈ 1e-3, β1 = 0.9, β2 = 0.999, eps = 1e-8); gradients averaged over the batch.
-- Shuffle every epoch, `Random(1)`.
+- Data on disk (`Training/TrainingFiles.cs`): `nnuesplit` spreads the training positions at random over
+  files of about 1M positions (number of files = training positions / 1M, rounded up) and writes the
+  validation positions to `validation.bin`. The trainer holds one file at a time, so the memory it
+  needs (about 70 MB) does not grow with the data.
+- Every epoch: files in random order, the positions of every file shuffled, `Random(2)` (seed + 1).
+  A batch that is not full at the end of a file goes on with the next file.
 - Clip H2 / H3 / Out weights to `±127 / QB` during training (int8 after quantization).
 - Clip H1 weights to `±1007 / QA` and H1 biases to `±1`: 32 weights + the bias always fit into the
   int16 accumulator (32 × 1007 + 512 = 32736).

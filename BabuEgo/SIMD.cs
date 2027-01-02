@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
@@ -7,6 +8,7 @@ namespace BabuEgo;
 // SSE2 only: a 128-bit register holds 2 doubles (Vector128<double>) or 4 floats (Vector128<float>),
 // so every step of a loop works on 2 or 4 numbers at once.
 //   LoadVector128 / Store (movupd, movups), Add (addpd, addps), Subtract (subps), Multiply (mulpd, mulps),
+//   Divide (divpd), Sqrt (sqrtpd),
 //   Min (minpd, minps), Max (maxpd, maxps), MoveHighToLow (movhlps), Shuffle (shufps).
 // Every x64 CPU has SSE2.
 //
@@ -115,6 +117,51 @@ public static unsafe class SIMD
 
         }
 
+    }
+
+    // ---- one instruction on a register of 2 doubles: for loops that stay outside this class (NnueAdam) ----
+    // The JIT puts them in place of the call, so they cost nothing extra.
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Load(double* source)
+    {
+        return Sse2.LoadVector128(source);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store(double* target, Vector128<double> values)
+    {
+        Sse2.Store(target, values);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Add(Vector128<double> left, Vector128<double> right)
+    {
+        return Sse2.Add(left, right);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Subtract(Vector128<double> left, Vector128<double> right)
+    {
+        return Sse2.Subtract(left, right);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Multiply(Vector128<double> left, Vector128<double> right)
+    {
+        return Sse2.Multiply(left, right);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Divide(Vector128<double> left, Vector128<double> right)
+    {
+        return Sse2.Divide(left, right);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<double> Sqrt(Vector128<double> values)
+    {
+        return Sse2.Sqrt(values);
     }
 
     // ---- float: the engine ----

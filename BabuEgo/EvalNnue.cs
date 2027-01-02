@@ -1,8 +1,8 @@
 namespace BabuEgo;
 
 // The engine's own network, evaluated in float (design: docs/NNUE.md).
-// Loaded from the trainer's "YNN0" file (UCI option EvalFile); without a network the engine
-// uses material only (Eval).
+// The exe carries its network (LoadEmbedded at start); the UCI option EvalFile loads another
+// "YNN0" file of the trainer. Without a network the engine uses material only (Eval).
 //
 // Two ways to get the H1 accumulators:
 //   - Refresh: from scratch, from the pieces on the board (the search root),
@@ -29,6 +29,21 @@ public static class EvalNnue
     {
         network = Network.Load(path);
         IsLoaded = true;
+    }
+
+    // The network inside the exe. Returns its name, or "" if this build has none (then nothing is loaded).
+    public static string LoadEmbedded()
+    {
+        string name = Network.EmbeddedName();
+        if (name.Length == 0)
+        {
+            Unload();
+            return "";
+        }
+
+        network = Network.LoadEmbedded(name);
+        IsLoaded = true;
+        return name;
     }
 
     public static void Unload()

@@ -7,6 +7,10 @@ public sealed class Engine
     // Search thread stack: room for deep recursion (and copy-make later)
     private const int SearchStackSize = 16 * 1024 * 1024;   // 16 MB
 
+    // Special values of the UCI option EvalFile
+    public const string EmbeddedNetwork = "<embedded>";
+    public const string MaterialOnly = "<material>";
+
     private readonly Action<string> output;   // where "bestmove ..." and "info ..." lines go
     private readonly TTable ttable = new TTable(TTable.DefaultMB);   // one table, shared by all searchers
     private readonly Searcher searcher;
@@ -20,6 +24,7 @@ public sealed class Engine
         this.output = output;
         searcher = new Searcher(output, ttable);
         gameKeys.Add(rootPosition.HashKey);
+        EvalNnue.LoadEmbedded();
     }
 
     public void NewGame()
@@ -55,14 +60,31 @@ public sealed class Engine
         searcher.MoveOverhead = Math.Clamp(milliseconds, Searcher.MinMoveOverhead, Searcher.MaxMoveOverhead);
     }
 
-    // "setoption name EvalFile value <file>": loads the network; an empty value or "<empty>"
-    // goes back to the material-only evaluation. The table is cleared: its scores came from the other evaluation.
+    // "setoption name EvalFile value <file>": loads the network.
+    //   "<embedded>", "<empty>" or nothing: the network inside the exe (GUIs send these when the user sets no file),
+    //   "<material>": no network, material-only evaluation.
+    // The table is cleared: its scores came from the other evaluation.
     public void SetEvalFile(string path)
     {
         Stop();
         ttable.Clear();
 
-        if (path.Length == 0 || path == "<empty>")
+        if (path.Length == 0 || path == "<empty>" || path == EmbeddedNetwork)
+        {
+            string name = EvalNnue.LoadEmbedded();
+            if (name.Length > 0)
+            {
+                output($"info string EvalFile {EmbeddedNetwork}: {name}");
+            }
+            else
+            {
+                output("info string EvalFile: no network in this build, material-only evaluation");
+            }
+
+            return;
+        }
+
+        if (path == MaterialOnly)
         {
             EvalNnue.Unload();
             output("info string EvalFile none: material-only evaluation");
@@ -197,11 +219,18 @@ public sealed class Engine
         BabuEgo.NnueFitK.Run(path, output);
     }
 
-    // "nnuetrain <data> <network> [maxEpochs] [seed]": trains the network. Waits until it is done.
-    public void NnueTrain(string dataPath, string networkPath, int maxEpochs, int seed)
+    // "nnuesplit <data> <folder> [seed]": writes the training files for "nnuetrain". Waits until it is done.
+    public void NnueSplit(string dataPath, string folder, int seed)
     {
         Stop();
-        BabuEgo.NnueTrainer.Run(dataPath, networkPath, maxEpochs, seed, output);
+        BabuEgo.TrainingFiles.Split(dataPath, folder, seed, output);
+    }
+
+    // "nnuetrain <folder> <network> [maxEpochs] [seed]": trains the network. Waits until it is done.
+    public void NnueTrain(string folder, string networkPath, int maxEpochs, int seed)
+    {
+        Stop();
+        BabuEgo.NnueTrainer.Run(folder, networkPath, maxEpochs, seed, output);
     }
 
     // "nnueevaltest <network> <data> [positions]": the engine's network against the trainer. Waits until it is done.
