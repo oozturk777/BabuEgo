@@ -77,8 +77,8 @@ internal static class SizeCheck
     public const uint PvPathFitsMaxPly1 = PvPath.Capacity - Searcher.MaxPly;
     public const uint PvPathFitsMaxPly2 = Searcher.MaxPly - PvPath.Capacity;
 
-    // The NNUE layer sizes are whole SSE registers (SIMD works on up to 16 numbers at a time)
-    public const uint NnueH1FitsVector = 0u - NnueConfig.H1 % SIMD.BytesPerVector;
-    public const uint NnueH2FitsVector = 0u - NnueConfig.H2 % SIMD.BytesPerVector;
-    public const uint NnueH3FitsVector = 0u - NnueConfig.H3 % SIMD.BytesPerVector;
+    // The NNUE layer sizes are multiples of 16: whole SSE registers of int8 (SIMD)
+    public const uint NnueH1FitsVector = 0u - NnueConfig.H1 % SIMD.RowUnit;
+    public const uint NnueH2FitsVector = 0u - NnueConfig.H2 % SIMD.RowUnit;
+    public const uint NnueH3FitsVector = 0u - NnueConfig.H3 % SIMD.RowUnit;
 }

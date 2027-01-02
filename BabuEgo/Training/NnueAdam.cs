@@ -1,4 +1,4 @@
-using System.Runtime.Intrinsics;
+using System.Numerics;
 
 namespace BabuEgo;
 
@@ -31,11 +31,11 @@ public sealed class NnueAdam
         Span<double> mValues = m.Values();
         Span<double> vValues = v.Values();
 
-        // 2 weights at a time (SIMD, the same formulas as below)
+        // 2 weights at a time, with AVX2 4 (the same formulas as below)
         int vectorized = weightValues.Length / SIMD.DoublesPerVector * SIMD.DoublesPerVector;
         StepVectors(weightValues, gradValues, mValues, vValues, vectorized, batchSize, learningRate, correction1, correction2);
 
-        // The last one alone if their number is odd
+        // The last ones alone, if any are left
         for (int i = vectorized; i < weightValues.Length; i++)
         {
             double g = gradValues[i] / batchSize;
@@ -55,15 +55,15 @@ public sealed class NnueAdam
                                            Span<double> mValues, Span<double> vValues, int count,
                                            int batchSize, double learningRate, double correction1, double correction2)
     {
-        Vector128<double> beta1 = Vector128.Create(Beta1);
-        Vector128<double> beta2 = Vector128.Create(Beta2);
-        Vector128<double> oneMinusBeta1 = Vector128.Create(1.0 - Beta1);
-        Vector128<double> oneMinusBeta2 = Vector128.Create(1.0 - Beta2);
-        Vector128<double> epsilon = Vector128.Create(Epsilon);
-        Vector128<double> batchSizes = Vector128.Create((double)batchSize);
-        Vector128<double> learningRates = Vector128.Create(learningRate);
-        Vector128<double> corrections1 = Vector128.Create(correction1);
-        Vector128<double> corrections2 = Vector128.Create(correction2);
+        var beta1 = new Vector<double>(Beta1);
+        var beta2 = new Vector<double>(Beta2);
+        var oneMinusBeta1 = new Vector<double>(1.0 - Beta1);
+        var oneMinusBeta2 = new Vector<double>(1.0 - Beta2);
+        var epsilon = new Vector<double>(Epsilon);
+        var batchSizes = new Vector<double>(batchSize);
+        var learningRates = new Vector<double>(learningRate);
+        var corrections1 = new Vector<double>(correction1);
+        var corrections2 = new Vector<double>(correction2);
 
         fixed (double* weightPointer = weightValues)
         fixed (double* gradPointer = gradValues)
@@ -72,36 +72,36 @@ public sealed class NnueAdam
         {
             for (int i = 0; i < count; i += SIMD.DoublesPerVector)
             {
-                Vector128<double> w = SIMD.Load(weightPointer + i);
-                Vector128<double> g = SIMD.Load(gradPointer + i);
-                Vector128<double> mOld = SIMD.Load(mPointer + i);
-                Vector128<double> vOld = SIMD.Load(vPointer + i);
+                Vector<double> w = Vector.Load(weightPointer + i);
+                Vector<double> g = Vector.Load(gradPointer + i);
+                Vector<double> mOld = Vector.Load(mPointer + i);
+                Vector<double> vOld = Vector.Load(vPointer + i);
 
                 // g = gradient / batch size
-                g = SIMD.Divide(g, batchSizes);
+                g = Vector.Divide(g, batchSizes);
 
                 // M = Beta1 × M + (1 − Beta1) × g
-                Vector128<double> mKept = SIMD.Multiply(beta1, mOld);
-                Vector128<double> mAdded = SIMD.Multiply(oneMinusBeta1, g);
-                Vector128<double> mNew = SIMD.Add(mKept, mAdded);
-                SIMD.Store(mPointer + i, mNew);
+                Vector<double> mKept = Vector.Multiply(beta1, mOld);
+                Vector<double> mAdded = Vector.Multiply(oneMinusBeta1, g);
+                Vector<double> mNew = Vector.Add(mKept, mAdded);
+                Vector.Store(mNew, mPointer + i);
 
                 // V = Beta2 × V + (1 − Beta2) × g²
-                Vector128<double> vKept = SIMD.Multiply(beta2, vOld);
-                Vector128<double> vAdded = SIMD.Multiply(oneMinusBeta2, g);
-                vAdded = SIMD.Multiply(vAdded, g);
-                Vector128<double> vNew = SIMD.Add(vKept, vAdded);
-                SIMD.Store(vPointer + i, vNew);
+                Vector<double> vKept = Vector.Multiply(beta2, vOld);
+                Vector<double> vAdded = Vector.Multiply(oneMinusBeta2, g);
+                vAdded = Vector.Multiply(vAdded, g);
+                Vector<double> vNew = Vector.Add(vKept, vAdded);
+                Vector.Store(vNew, vPointer + i);
 
                 // w = w − lr × mHat / (sqrt(vHat) + Epsilon)
-                Vector128<double> mHat = SIMD.Divide(mNew, corrections1);
-                Vector128<double> vHat = SIMD.Divide(vNew, corrections2);
-                Vector128<double> numerator = SIMD.Multiply(learningRates, mHat);
-                Vector128<double> denominator = SIMD.Sqrt(vHat);
-                denominator = SIMD.Add(denominator, epsilon);
-                Vector128<double> change = SIMD.Divide(numerator, denominator);
-                w = SIMD.Subtract(w, change);
-                SIMD.Store(weightPointer + i, w);
+                Vector<double> mHat = Vector.Divide(mNew, corrections1);
+                Vector<double> vHat = Vector.Divide(vNew, corrections2);
+                Vector<double> numerator = Vector.Multiply(learningRates, mHat);
+                Vector<double> denominator = Vector.SquareRoot(vHat);
+                denominator = Vector.Add(denominator, epsilon);
+                Vector<double> change = Vector.Divide(numerator, denominator);
+                w = Vector.Subtract(w, change);
+                Vector.Store(w, weightPointer + i);
             }
 
         }
