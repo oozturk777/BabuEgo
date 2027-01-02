@@ -159,7 +159,7 @@ public static unsafe class SIMD
 
     }
 
-    // activated[i] = sum[i] × multiplier, limited to 0 ... 127 and rounded (H1: multiplier = 127 / scale)
+    // activated[i] = sum[i] × multiplier, limited to 0 ... 127, fraction dropped (H1: multiplier = 127 / scale)
     public static void CReLU(ReadOnlySpan<short> sum, Span<byte> activated, float multiplier)
     {
         fixed (short* sumPointer = sum)
@@ -197,7 +197,7 @@ public static unsafe class SIMD
 
     }
 
-    // One register of sums to its outputs: sum × multiplier, limited to 0 ... 127, rounded, stored as int8
+    // One register of sums to its outputs: sum × multiplier, limited to 0 ... 127, fraction dropped, stored as int8
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void StoreCReLU(Vector<int> sums, float multiplier, byte* activated)
     {
@@ -206,7 +206,6 @@ public static unsafe class SIMD
         values = Vector.Multiply(values, new Vector<float>(multiplier));
         values = Vector.Max(values, Vector<float>.Zero);
         values = Vector.Min(values, new Vector<float>(Network.ActivatedMax));
-        values = Vector.Add(values, new Vector<float>(0.5f));       // rounds: the conversion to int drops the fraction
 
         Vector<int> ints = Vector.ConvertToInt32(values);
         Vector<short> shorts = Vector.Narrow(ints, ints);
