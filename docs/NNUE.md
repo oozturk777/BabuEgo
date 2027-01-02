@@ -133,9 +133,9 @@ the trainer and the network file stay in double.
 
 - 32 pieces + 1 bias = 33 numbers: the H1 sum always fits into an int16.
 - CReLU output: 0 ... 127 stands for 0 ... 1. From the sum to the output: H1 × 127 / scale, H2 and H3 / scale.
-  This one multiplication is done in float, then the fraction is dropped; everything else is integer.
+  This one multiplication is done in float, then rounded; everything else is integer.
 - Check: `nnueevaltest` (centipawn difference to the trainer), then a match against the float version.
-  Generation 10-2: 5.3 cp on average, 32 cp at most (20,000 positions).
+  Generation 10-2: 4.7 cp on average, 28 cp at most (20,000 positions).
 ## Inference (engine)
 
 - Two int16 accumulators per position, updated incrementally on make/unmake;
