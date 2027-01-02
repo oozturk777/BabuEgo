@@ -30,17 +30,6 @@ public static class NnueConfig
     public const int Patience = 3;                // stop after this many epochs in a row without improvement
     public const int MaxEpochs = 30;
 
-    // H2, H3 and output weights become int8 × QB in the engine: keep them inside ±127 / 64
-    public const int QB = 64;
-    public const double HiddenWeightLimit = 127.0 / QB;
-
-    // H1 weights and biases become int16 × QA in the engine, and so does their sum (the accumulator).
-    // With these limits MaxPieces weights and the bias always fit: 32 × 1007 + 512 = 32736 <= 32767
-    public const int QA = 512;
-    public const double InputBiasLimit = 1.0;
-    private const int MaxInputWeightQ = (short.MaxValue - QA) / MaxPieces;   // 1007
-    public const double InputWeightLimit = (double)MaxInputWeightQ / QA;     // 1.967
-
     private const int ColorStride = Piece.Count * Square.Count;   // inputs of one color
     private const int PieceStride = Square.Count;                 // inputs of one piece
     private const int MirrorRanks = 56;                           // square ^ 56: a1 <-> a8

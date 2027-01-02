@@ -117,9 +117,8 @@ float dOutput = 2f * diff * prediction * (1f - prediction)
   needs (about 70 MB) does not grow with the data.
 - Every epoch: files in random order, the positions of every file shuffled, `Random(2)` (seed + 1).
   A batch that is not full at the end of a file goes on with the next file.
-- Clip H2 / H3 / Out weights to `±127 / QB` during training (int8 after quantization).
-- Clip H1 weights to `±1007 / QA` and H1 biases to `±1`: 32 weights + the bias always fit into the
-  int16 accumulator (32 × 1007 + 512 = 32736).
+- No limits on weights and biases: the engine computes its scales from the largest weights of every
+  network (see Quantization). Up to generation 10-2 they were clipped (H1 ±1.967, others ±1.984).
 - Tests: forward smoke test, color/rank mirror symmetry test, finite-difference gradient check.
 
 ## Quantization
@@ -140,7 +139,9 @@ the trainer and the network file stay in double.
 
 - Two int16 accumulators per position, updated incrementally on make/unmake;
   a king move refreshes that side's accumulator from scratch (features depend on the king square).
-- Target CPU has AVX but **no AVX2**: 128-bit vectors (SSE4 / SSSE3 `pmaddubsw` for int8 layers).
+- `SIMD` uses `Vector<T>`: 128-bit registers with SSE (at least SSSE3), 256-bit with AVX2, one exe for both.
+  Only four instructions that `Vector<T>` does not have need a branch for each. Int8 rows that are not a
+  multiple of 32 (H3, output) always use SSE.
 
 ## Generation 0 network size
 
@@ -168,4 +169,3 @@ the sizes are measured again; larger networks are expected to win then.
 | Batch size | 4096 |
 | Learning rate | 1e-3, × 0.3 when the validation loss does not improve |
 | Epochs | at most 30, stop after 3 epochs without improvement |
-| QB (final) | 64 |

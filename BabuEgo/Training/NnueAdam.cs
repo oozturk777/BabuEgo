@@ -47,8 +47,6 @@ public sealed class NnueAdam
             weightValues[i] -= learningRate * mHat / (Math.Sqrt(vHat) + Epsilon);
         }
 
-        weights.ClipInputWeights(NnueConfig.InputWeightLimit, NnueConfig.InputBiasLimit);
-        weights.ClipHiddenWeights(NnueConfig.HiddenWeightLimit);
     }
 
     private static unsafe void StepVectors(Span<double> weightValues, ReadOnlySpan<double> gradValues,

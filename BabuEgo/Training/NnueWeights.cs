@@ -98,43 +98,6 @@ public struct NnueWeights
         Fill(OutputWeights, random, outputLimit);
     }
 
-    // Keeps the H1 weights and biases small enough for an int16 accumulator in the engine
-    public void ClipInputWeights(double weightLimit, double biasLimit)
-    {
-        for (int input = 0; input < NnueConfig.Inputs; input++)
-        {
-            Clip(InputWeights[input], weightLimit);
-        }
-
-        Clip(InputBias, biasLimit);
-    }
-
-    // Keeps the weights that become int8 in the engine (H2, H3, output) inside ±limit
-    public void ClipHiddenWeights(double limit)
-    {
-        for (int y = 0; y < NnueConfig.H2; y++)
-        {
-            Clip(H2WeightsStm[y], limit);
-            Clip(H2WeightsNotStm[y], limit);
-        }
-
-        for (int x = 0; x < NnueConfig.H3; x++)
-        {
-            Clip(H3Weights[x], limit);
-        }
-
-        Clip(OutputWeights, limit);
-    }
-
-    private static void Clip(Span<double> row, double limit)
-    {
-        for (int i = 0; i < row.Length; i++)
-        {
-            row[i] = Math.Clamp(row[i], -limit, limit);
-        }
-
-    }
-
     private static void Fill(Span<double> row, Random random, double limit)
     {
         for (int i = 0; i < row.Length; i++)
