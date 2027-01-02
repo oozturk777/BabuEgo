@@ -16,7 +16,6 @@ public sealed class Network
 {
     public const int ActivatedMax = 127;       // stands for 1.0 after CReLU
     public const int OutputShift = 24;         // output: sum × multiplier >> 24
-    private const int CReLUShift = 15;         // H1, H2, H3: fixed by the instruction (pmulhrsw)
 
     public short[][] InputWeights = Array.Empty<short[]>();
     public short[] InputBias = Array.Empty<short>();
@@ -28,11 +27,11 @@ public sealed class Network
     public sbyte[] OutputWeights = Array.Empty<sbyte>();
     public int OutputBias;
 
-    // From a layer's sum to its output: a division by the scale, done as multiply and shift
-    public short H1Multiplier;      // × 127 / H1 scale
-    public short H2Multiplier;      // / H2 scale
-    public short H3Multiplier;      // / H3 scale
-    public int OutputMultiplier;    // × 400 / (127 × output scale): centipawns
+    // From a layer's sum to its output: sum × multiplier (a division by the scale)
+    public float H1Multiplier;      // 127 / H1 scale
+    public float H2Multiplier;      // 1 / H2 scale
+    public float H3Multiplier;      // 1 / H3 scale
+    public int OutputMultiplier;    // 400 / (127 × output scale), × 2^24: centipawns = sum × multiplier >> 24
 
     private static NnueWeights trained;   // the file's doubles while loading; static: too big for the stack
 
@@ -93,10 +92,11 @@ public sealed class Network
             OutputWeights = ToSbyte(trained.OutputWeights, outputScale),
             OutputBias = (int)Math.Round(trained.OutputBias * ActivatedMax * outputScale),
 
+            H1Multiplier = (float)(ActivatedMax / h1Scale),
+            H2Multiplier = (float)(1.0 / h2Scale),
+            H3Multiplier = (float)(1.0 / h3Scale),
+
             // 'checked': a network whose weights are too large for the multiplier is refused, not played wrong
-            H1Multiplier = checked((short)Math.Round(ActivatedMax / h1Scale * (1 << CReLUShift))),
-            H2Multiplier = checked((short)Math.Round(1.0 / h2Scale * (1 << CReLUShift))),
-            H3Multiplier = checked((short)Math.Round(1.0 / h3Scale * (1 << CReLUShift))),
             OutputMultiplier = checked((int)Math.Round(NnueConfig.OutputScale / (ActivatedMax * outputScale) * (1 << OutputShift)))
         };
     }

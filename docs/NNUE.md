@@ -133,14 +133,15 @@ the trainer and the network file stay in double.
 
 - 32 pieces + 1 bias = 33 numbers: the H1 sum always fits into an int16.
 - CReLU output: 0 ... 127 stands for 0 ... 1. From the sum to the output: H1 × 127 / scale, H2 and H3 / scale.
+  This one multiplication is done in float, then rounded; everything else is integer.
 - Check: `nnueevaltest` (centipawn difference to the trainer), then a match against the float version.
   Generation 10-2: 4.7 cp on average, 28 cp at most (20,000 positions).
 ## Inference (engine)
 
 - Two int16 accumulators per position, updated incrementally on make/unmake;
   a king move refreshes that side's accumulator from scratch (features depend on the king square).
-- `SIMD` uses `Vector<T>`: 128-bit registers with SSE (at least SSSE3), 256-bit with AVX2, one exe for both.
-  Only four instructions that `Vector<T>` does not have need a branch for each. Int8 rows that are not a
+- `SIMD` uses `Vector<T>`: 128-bit registers with SSE (at least SSE4.1), 256-bit with AVX2, one exe for both.
+  Only three instructions that `Vector<T>` does not have need a branch for each. Int8 rows that are not a
   multiple of 32 (H3, output) always use SSE.
 
 ## Generation 0 network size

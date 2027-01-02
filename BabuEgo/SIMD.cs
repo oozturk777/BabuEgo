@@ -13,7 +13,7 @@ namespace BabuEgo;
 //   SSE  (128 bit)      2       4       8      16
 //   AVX2 (256 bit)      4       8      16      32
 //
-// Vector<T> has no method for four instructions that the engine needs. They are at the end of this class,
+// Vector<T> has no method for three instructions that the engine needs. They are at the end of this class,
 // with one branch for AVX2 and one for SSE. The JIT knows the CPU and removes the other branch.
 //
 // Rows are as long as an NNUE layer: always a multiple of RowUnit numbers (SizeCheck). An int8 row that is
@@ -23,7 +23,6 @@ public static unsafe class SIMD
     public const int RowUnit = 16;   // 16 int8 fill one SSE register
 
     private const int SseInts = 4;
-    private const int SseShorts = 8;
     private const int SseBytes = 16;
 
     // vpermq control byte: 64-bit blocks (0, 2, 1, 3)
@@ -171,8 +170,8 @@ public static unsafe class SIMD
 
     }
 
-    // activated[i] = sum[i] × multiplier / 32768, rounded, then limited to 0 ... 127 (H1)
-    public static void CReLU(ReadOnlySpan<short> sum, Span<byte> activated, short multiplier)
+    // activated[i] = sum[i] × multiplier, rounded, then limited to 0 ... 127 (H1: multiplier = 127 / scale)
+    public static void CReLU(ReadOnlySpan<short> sum, Span<byte> activated, float multiplier)
     {
         if (sum.Length % Vector<byte>.Count != 0)
         {
@@ -180,36 +179,30 @@ public static unsafe class SIMD
             return;
         }
 
-        var multipliers = new Vector<short>(multiplier);
-        Vector<short> zeros = Vector<short>.Zero;
+        var multipliers = new Vector<float>(multiplier);
 
         fixed (short* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
         {
             for (int i = 0; i < sum.Length; i += Vector<byte>.Count)
             {
-                Vector<short> values1 = Vector.Load(sumPointer + i);
-                Vector<short> values2 = Vector.Load(sumPointer + i + Vector<short>.Count);
+                Vector<short> shorts1 = Vector.Load(sumPointer + i);
+                Vector<short> shorts2 = Vector.Load(sumPointer + i + Vector<short>.Count);
 
-                values1 = MultiplyHighRoundScale(values1, multipliers);
-                values2 = MultiplyHighRoundScale(values2, multipliers);
+                Vector.Widen(shorts1, out Vector<int> sums1, out Vector<int> sums2);
+                Vector.Widen(shorts2, out Vector<int> sums3, out Vector<int> sums4);
 
-                values1 = Vector.Max(values1, zeros);
-                values2 = Vector.Max(values2, zeros);
+                Vector<byte> result = CReLU(sums1, sums2, sums3, sums4, multipliers);
 
-                // Two registers of int16 to one of int8; everything above 127 becomes 127
-                Vector<sbyte> packed = PackSignedSaturate(values1, values2);
-
-                Vector.Store(Vector.AsVectorByte(packed), activatedPointer + i);
+                Vector.Store(result, activatedPointer + i);
             }
 
         }
 
     }
 
-    // The same for int32 sums (H2, H3). First they become int16; a sum that does not fit stays at the int16
-    // limit. That changes nothing: the limit / scale is still above 127 (scales are about 65, up to 258 is fine).
-    public static void CReLU(ReadOnlySpan<int> sum, Span<byte> activated, short multiplier)
+    // The same for int32 sums (H2, H3: multiplier = 1 / scale)
+    public static void CReLU(ReadOnlySpan<int> sum, Span<byte> activated, float multiplier)
     {
         if (sum.Length % Vector<byte>.Count != 0)
         {
@@ -217,8 +210,7 @@ public static unsafe class SIMD
             return;
         }
 
-        var multipliers = new Vector<short>(multiplier);
-        Vector<short> zeros = Vector<short>.Zero;
+        var multipliers = new Vector<float>(multiplier);
 
         fixed (int* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
@@ -230,24 +222,47 @@ public static unsafe class SIMD
                 Vector<int> sums3 = Vector.Load(sumPointer + i + 2 * Vector<int>.Count);
                 Vector<int> sums4 = Vector.Load(sumPointer + i + 3 * Vector<int>.Count);
 
-                // Four registers of int32 to two of int16
-                Vector<short> values1 = PackSignedSaturate(sums1, sums2);
-                Vector<short> values2 = PackSignedSaturate(sums3, sums4);
+                Vector<byte> result = CReLU(sums1, sums2, sums3, sums4, multipliers);
 
-                values1 = MultiplyHighRoundScale(values1, multipliers);
-                values2 = MultiplyHighRoundScale(values2, multipliers);
-
-                values1 = Vector.Max(values1, zeros);
-                values2 = Vector.Max(values2, zeros);
-
-                // Two registers of int16 to one of int8; everything above 127 becomes 127
-                Vector<sbyte> packed = PackSignedSaturate(values1, values2);
-
-                Vector.Store(Vector.AsVectorByte(packed), activatedPointer + i);
+                Vector.Store(result, activatedPointer + i);
             }
 
         }
 
+    }
+
+    // Four registers of int32 sums to one register of int8 outputs
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector<byte> CReLU(Vector<int> sums1, Vector<int> sums2, Vector<int> sums3, Vector<int> sums4,
+                                      Vector<float> multipliers)
+    {
+        Vector<int> values1 = MultiplyRounded(sums1, multipliers);
+        Vector<int> values2 = MultiplyRounded(sums2, multipliers);
+        Vector<int> values3 = MultiplyRounded(sums3, multipliers);
+        Vector<int> values4 = MultiplyRounded(sums4, multipliers);
+
+        Vector<short> shorts1 = PackSignedSaturate(values1, values2);
+        Vector<short> shorts2 = PackSignedSaturate(values3, values4);
+
+        // Everything below 0 becomes 0
+        shorts1 = Vector.Max(shorts1, Vector<short>.Zero);
+        shorts2 = Vector.Max(shorts2, Vector<short>.Zero);
+
+        // Everything above 127 becomes 127
+        Vector<sbyte> packed = PackSignedSaturate(shorts1, shorts2);
+        return Vector.AsVectorByte(packed);
+    }
+
+    // sums[i] × multipliers[i], rounded: + 0.5, then the fraction is dropped (negative results become 0 later)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector<int> MultiplyRounded(Vector<int> sums, Vector<float> multipliers)
+    {
+        var halves = new Vector<float>(0.5f);
+
+        Vector<float> values = Vector.ConvertToSingle(sums);
+        values = Vector.Multiply(values, multipliers);
+        values = Vector.Add(values, halves);
+        return Vector.ConvertToInt32(values);
     }
 
     // Σ left[i] × right[i], left 0 ... 127.
@@ -282,38 +297,32 @@ public static unsafe class SIMD
 
     // ---- rows that do not fill AVX2 registers: always SSE ----
 
-    private static void CReLUSse(ReadOnlySpan<short> sum, Span<byte> activated, short multiplier)
+    private static void CReLUSse(ReadOnlySpan<short> sum, Span<byte> activated, float multiplier)
     {
-        Vector128<short> multipliers = Vector128.Create(multiplier);
-        Vector128<short> zeros = Vector128<short>.Zero;
+        Vector128<float> multipliers = Vector128.Create(multiplier);
 
         fixed (short* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
         {
             for (int i = 0; i < sum.Length; i += SseBytes)
             {
-                Vector128<short> values1 = Sse2.LoadVector128(sumPointer + i);
-                Vector128<short> values2 = Sse2.LoadVector128(sumPointer + i + SseShorts);
+                Vector128<int> sums1 = Sse41.ConvertToVector128Int32(sumPointer + i);
+                Vector128<int> sums2 = Sse41.ConvertToVector128Int32(sumPointer + i + SseInts);
+                Vector128<int> sums3 = Sse41.ConvertToVector128Int32(sumPointer + i + 2 * SseInts);
+                Vector128<int> sums4 = Sse41.ConvertToVector128Int32(sumPointer + i + 3 * SseInts);
 
-                values1 = Ssse3.MultiplyHighRoundScale(values1, multipliers);
-                values2 = Ssse3.MultiplyHighRoundScale(values2, multipliers);
+                Vector128<byte> result = CReLUSse(sums1, sums2, sums3, sums4, multipliers);
 
-                values1 = Sse2.Max(values1, zeros);
-                values2 = Sse2.Max(values2, zeros);
-
-                Vector128<sbyte> packed = Sse2.PackSignedSaturate(values1, values2);
-
-                Sse2.Store(activatedPointer + i, packed.AsByte());
+                Sse2.Store(activatedPointer + i, result);
             }
 
         }
 
     }
 
-    private static void CReLUSse(ReadOnlySpan<int> sum, Span<byte> activated, short multiplier)
+    private static void CReLUSse(ReadOnlySpan<int> sum, Span<byte> activated, float multiplier)
     {
-        Vector128<short> multipliers = Vector128.Create(multiplier);
-        Vector128<short> zeros = Vector128<short>.Zero;
+        Vector128<float> multipliers = Vector128.Create(multiplier);
 
         fixed (int* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
@@ -325,22 +334,43 @@ public static unsafe class SIMD
                 Vector128<int> sums3 = Sse2.LoadVector128(sumPointer + i + 2 * SseInts);
                 Vector128<int> sums4 = Sse2.LoadVector128(sumPointer + i + 3 * SseInts);
 
-                Vector128<short> values1 = Sse2.PackSignedSaturate(sums1, sums2);
-                Vector128<short> values2 = Sse2.PackSignedSaturate(sums3, sums4);
+                Vector128<byte> result = CReLUSse(sums1, sums2, sums3, sums4, multipliers);
 
-                values1 = Ssse3.MultiplyHighRoundScale(values1, multipliers);
-                values2 = Ssse3.MultiplyHighRoundScale(values2, multipliers);
-
-                values1 = Sse2.Max(values1, zeros);
-                values2 = Sse2.Max(values2, zeros);
-
-                Vector128<sbyte> packed = Sse2.PackSignedSaturate(values1, values2);
-
-                Sse2.Store(activatedPointer + i, packed.AsByte());
+                Sse2.Store(activatedPointer + i, result);
             }
 
         }
 
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> CReLUSse(Vector128<int> sums1, Vector128<int> sums2, Vector128<int> sums3,
+                                            Vector128<int> sums4, Vector128<float> multipliers)
+    {
+        Vector128<int> values1 = MultiplyRoundedSse(sums1, multipliers);
+        Vector128<int> values2 = MultiplyRoundedSse(sums2, multipliers);
+        Vector128<int> values3 = MultiplyRoundedSse(sums3, multipliers);
+        Vector128<int> values4 = MultiplyRoundedSse(sums4, multipliers);
+
+        Vector128<short> shorts1 = Sse2.PackSignedSaturate(values1, values2);
+        Vector128<short> shorts2 = Sse2.PackSignedSaturate(values3, values4);
+
+        shorts1 = Sse2.Max(shorts1, Vector128<short>.Zero);
+        shorts2 = Sse2.Max(shorts2, Vector128<short>.Zero);
+
+        Vector128<sbyte> packed = Sse2.PackSignedSaturate(shorts1, shorts2);
+        return packed.AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> MultiplyRoundedSse(Vector128<int> sums, Vector128<float> multipliers)
+    {
+        Vector128<float> halves = Vector128.Create(0.5f);
+
+        Vector128<float> values = Sse2.ConvertToVector128Single(sums);
+        values = Sse.Multiply(values, multipliers);
+        values = Sse.Add(values, halves);
+        return Sse2.ConvertToVector128Int32WithTruncation(values);
     }
 
     private static int DotSse(ReadOnlySpan<byte> left, ReadOnlySpan<sbyte> right)
@@ -395,20 +425,6 @@ public static unsafe class SIMD
         }
 
         Vector128<int> narrow = Sse2.MultiplyAddAdjacent(left.AsVector128(), right.AsVector128());
-        return narrow.AsVector();
-    }
-
-    // left[i] × right[i] / 32768, rounded
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<short> MultiplyHighRoundScale(Vector<short> left, Vector<short> right)
-    {
-        if (Avx2.IsSupported)
-        {
-            Vector256<short> wide = Avx2.MultiplyHighRoundScale(left.AsVector256(), right.AsVector256());
-            return wide.AsVector();
-        }
-
-        Vector128<short> narrow = Ssse3.MultiplyHighRoundScale(left.AsVector128(), right.AsVector128());
         return narrow.AsVector();
     }
 
