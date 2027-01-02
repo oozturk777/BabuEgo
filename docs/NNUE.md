@@ -124,11 +124,18 @@ float dOutput = 2f * diff * prediction * (1f - prediction)
 
 ## Quantization
 
-- Train in float, convert afterwards (quantization-aware training only if the loss is large).
-- `QA = 512`, `QB = 64`: H1 weights / biases int16 (× QA); H2 / H3 / Out weights int8 (× QB);
-  biases int32 (× QA · QB). Output: `cp = sumOut * Scale / (QA * QB)`.
-- Check: cp difference float vs integer on the same positions, then a match between them.
+Integer = real value × scale. `Network` computes the scales from the largest weights of the loaded network;
+the trainer and the network file stay in double.
 
+| Layer | Weights | Scale | Bias and sum |
+|---|---|---|---|
+| H1 | int16 | `(32767 / 33) / max(abs(w), abs(b))`, fraction dropped | int16 |
+| H2, H3, output | int8 | `127 / max(abs(w))`, rounded | int32, scale × 127 |
+
+- 32 pieces + 1 bias = 33 numbers: the H1 sum always fits into an int16.
+- CReLU output: 0 ... 127 stands for 0 ... 1. From the sum to the output: H1 × 127 / scale, H2 and H3 / scale.
+- Check: `nnueevaltest` (centipawn difference to the trainer), then a match against the float version.
+  Generation 10-2: 4.7 cp on average, 28 cp at most (20,000 positions).
 ## Inference (engine)
 
 - Two int16 accumulators per position, updated incrementally on make/unmake;

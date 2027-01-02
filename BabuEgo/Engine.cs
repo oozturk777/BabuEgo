@@ -94,7 +94,7 @@ public sealed class Engine
         try
         {
             EvalNnue.Load(path);
-            output($"info string EvalFile {path} loaded: {NnueConfig.Inputs}-{NnueConfig.H1}-{NnueConfig.H2}-{NnueConfig.H3} float");
+            output($"info string EvalFile {path} loaded: {NnueConfig.Inputs}-{NnueConfig.H1}-{NnueConfig.H2}-{NnueConfig.H3} int16/int8");
         }
         catch (Exception e)
         {

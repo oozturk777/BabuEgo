@@ -2,19 +2,20 @@ using System.Diagnostics;
 
 namespace BabuEgo;
 
-// Checks the engine's float network against the trainer (UCI command "nnueevaltest <network> <data> [positions]"):
-//   1. trainer: the engine's output (float, from Pos bitboards) against the trainer's Forward
-//               (double, from the data line), in centipawns: largest difference, and how many
-//               rounded scores differ,
+// Checks the engine's integer network against the trainer (UCI command "nnueevaltest <network> <data> [positions]"):
+//   1. trainer: the engine's evaluation (integers, from Pos bitboards) against the trainer's Forward
+//               (double, from the data line), in centipawns: average and largest difference, and the
+//               average difference of the balanced positions (trainer score up to BalancedScore),
 //   2. mirror:  the color-swapped, mirrored position must get the same evaluation,
 //   3. incremental: after every legal move (and every reply, for the first positions) the
 //               accumulators updated move by move (EvalNnue.Update, as in the search) must give
-//               the same evaluation as accumulators computed from scratch,
+//               exactly the same output as accumulators computed from scratch,
 //   4. speed:   evaluations per second.
 // The command loads the network for the test and unloads it at the end.
 public static class NnueEvalTest
 {
     public const int DefaultPositions = 10 * 1000;
+    private const double BalancedScore = 200.0;
     private const int MaxReportedErrors = 5;
     private const double SpeedSeconds = 2.0;
     private const int TwoPlyPositions = 1000;   // replies too: two updates in a row
@@ -34,7 +35,10 @@ public static class NnueEvalTest
 
         var positions = new List<Pos>();
         double maxDifference = 0.0;
-        int roundedDifferent = 0;
+        double differenceSum = 0.0;
+        double signedSum = 0.0;
+        double balancedSum = 0.0;
+        int balanced = 0;
         int mirrorErrors = 0;
         long absScoreSum = 0;
 
@@ -50,14 +54,17 @@ public static class NnueEvalTest
 
             NnueMath.Forward(in trainerWeights, in position, out NnueForward forward);
             double trainerCp = forward.Output * NnueConfig.OutputScale;
-            double engineCp = ForwardFromScratch(in pos) * NnueConfig.OutputScale;
-            maxDifference = Math.Max(maxDifference, Math.Abs(trainerCp - engineCp));
-
             int engineScore = EvaluateFromScratch(in pos);
             absScoreSum += Math.Abs(engineScore);
-            if ((int)Math.Round(trainerCp) != engineScore)
+
+            double difference = Math.Abs(engineScore - trainerCp);
+            maxDifference = Math.Max(maxDifference, difference);
+            differenceSum += difference;
+            signedSum += engineScore - trainerCp;
+            if (Math.Abs(trainerCp) <= BalancedScore)
             {
-                roundedDifferent++;
+                balancedSum += difference;
+                balanced++;
             }
 
             var mirrored = new Pos(NnueTest.MirrorLine(line).Split('|')[0].Trim());
@@ -74,7 +81,8 @@ public static class NnueEvalTest
         }
 
         int count = Math.Max(positions.Count, 1);
-        output($"info string nnueevaltest positions {positions.Count} max difference to trainer {maxDifference:F4} cp, rounded scores different {roundedDifferent}");
+        output($"info string nnueevaltest positions {positions.Count} difference to trainer: average {differenceSum / count:F2} cp, max {maxDifference:F1} cp, signed average {signedSum / count:F2} cp");
+        output($"info string nnueevaltest balanced positions {balanced} average difference {balancedSum / Math.Max(balanced, 1):F2} cp");
         output($"info string nnueevaltest mirror errors {mirrorErrors}, |eval| avg {absScoreSum / count} cp");
 
         IncrementalCheck(positions, output);
@@ -108,7 +116,7 @@ public static class NnueEvalTest
     }
 
     // The raw network output, accumulators computed from scratch
-    private static float ForwardFromScratch(in Pos pos)
+    private static int ForwardFromScratch(in Pos pos)
     {
         var accumulator = new Accumulator();
         EvalNnue.Refresh(in pos, ref accumulator);
@@ -122,20 +130,15 @@ public static class NnueEvalTest
         var child = new Accumulator();
         var grandchild = new Accumulator();
         long checkedPositions = 0;
-        double maxDifference = 0.0;
-        int roundedDifferent = 0;
+        int different = 0;
 
         void Compare(ref Accumulator updated, in Pos position)
         {
             checkedPositions++;
-            double updatedCp = EvalNnue.Forward(position.SideToMove, ref updated) * NnueConfig.OutputScale;
-            double scratchCp = ForwardFromScratch(in position) * NnueConfig.OutputScale;
-            maxDifference = Math.Max(maxDifference, Math.Abs(updatedCp - scratchCp));
-
-            if (EvalNnue.Evaluate(position.SideToMove, ref updated) != EvaluateFromScratch(in position))
+            if (EvalNnue.Forward(position.SideToMove, ref updated) != ForwardFromScratch(in position))
             {
-                roundedDifferent++;
-                if (roundedDifferent <= MaxReportedErrors)
+                different++;
+                if (different <= MaxReportedErrors)
                 {
                     output($"info string nnueevaltest incremental mismatch: hash {position.HashKey:X16}");
                 }
@@ -186,6 +189,6 @@ public static class NnueEvalTest
 
         }
 
-        output($"info string nnueevaltest incremental positions {checkedPositions} max difference {maxDifference:F4} cp, rounded scores different {roundedDifferent}");
+        output($"info string nnueevaltest incremental positions {checkedPositions} different {different}");
     }
 }

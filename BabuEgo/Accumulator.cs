@@ -9,8 +9,8 @@ namespace BabuEgo;
 // needs them (EvalNnue.ApplyChanges): a move that is pruned first costs nothing.
 public struct Accumulator
 {
-    public InlineArrayNnueH1<float> White;
-    public InlineArrayNnueH1<float> Black;
+    public InlineArrayNnueH1<short> White;
+    public InlineArrayNnueH1<short> Black;
 
     public bool IsReady;   // false: the sums do not contain Move yet
     public Move Move;      // the move that led from the parent to this position (Move.None: null move)
