@@ -5,6 +5,27 @@ Versions are numbered 001, 002, ... The same number is used for the git tag and 
 The development versions 001 – 008 have the git tags `dev_001` – `dev_008`.
 Every version is accepted only after an Elo test against the previous one.
 
+## 009 – Own NNUE, integer evaluation, adaptive null move (2027-01-02)
+
+First version under the name BabuEgo. Not played against 008 directly; tested in steps (10 s + 0.1 s):
+
+- Network Gen 10-2 (float code) vs Ynode 0102: +143 −30 +33 Elo after 400 games (230 – 74 – 96)
+- int16 / int8 vs float code, same network: +29 −21 +22 after 488 games (139 – 98 – 251)
+- Null move changes vs the version before them: +17 −24 +24 after 338 games (81 – 64 – 193)
+
+Changes:
+
+- Evaluation by the engine's own network 768 → 32x2 → 16 → 16 → 1, trained only on its own games,
+  embedded in the exe (not in the repository); UCI option `EvalFile`: `<embedded>`, `<material>` or a file
+- Without a network: material only (piece-square tables removed)
+- Integer evaluation: int16 accumulator, int8 for the other layers; scales from the largest weights of the network
+- `SIMD` with `Vector<T>`: SSE4.1 or AVX2, one exe for both
+- Null move: R = 3 + depth / 4 + min((static evaluation − beta) / 200, 3); not tried if the TT already
+  says the node is below beta
+- Training: data read from disk, no limits on weights and biases
+- Name BabuEgo, versions with three digits
+- Bench: 19385 without a network (source as in the repository), 22674 with the embedded network
+
 ## 008 – Finer late move reductions, own NNUE tools (2026-12-27)
 
 Test vs 007 (its search with the clock fix): +18 ± 12 Elo after 1864 games (620 – 522 – 722), 10 s + 0.1 s.

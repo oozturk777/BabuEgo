@@ -3,7 +3,7 @@
 The engine's own network: own data (own self-play), own trainer, own inference.
 No third-party network or third-party engine data is used for training.
 
-Status: design. Decisions below come from the user's NNUE discussion; open values are marked.
+Status: in use since version 009 (network Gen 10-2, 768 → 32x2 → 16 → 16 → 1). HalfKP is a plan for later.
 
 ## Code layout
 
@@ -135,7 +135,8 @@ the trainer and the network file stay in double.
 - CReLU output: 0 ... 127 stands for 0 ... 1. From the sum to the output: H1 × 127 / scale, H2 and H3 / scale.
   This one multiplication is done in float, then rounded; everything else is integer.
 - Check: `nnueevaltest` (centipawn difference to the trainer), then a match against the float version.
-  Generation 10-2: 4.7 cp on average, 28 cp at most (20,000 positions).
+  Generation 10-2: 4.7 cp on average, 28 cp at most (20,000 positions). Match: +29 −21 +22 Elo for the integer version.
+
 ## Inference (engine)
 
 - Two int16 accumulators per position, updated incrementally on make/unmake;

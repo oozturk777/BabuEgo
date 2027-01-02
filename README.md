@@ -6,9 +6,8 @@ Developed by Orhan Öztürk with AI assistance.
 
 ## Status
 
-Version **008**; 009, the first release under this name, is in progress. See [CHANGELOG.md](CHANGELOG.md)
-for what each version contains, and the release notes below for its test result.
-Every new version is accepted only after an Elo test against the previous one.
+Version **009**, the first one under this name. See [CHANGELOG.md](CHANGELOG.md)
+for what each version contains, and the release notes below for its test results.
 
 **Board and moves**
 - Bitboards with magic bitboard sliders, make/unmake, incremental Zobrist hashing
@@ -21,7 +20,7 @@ Every new version is accepted only after an Elo test against the previous one.
 - Transposition table: 1 MB – 64 GB, lock-free entries ready for several threads; also used in quiescence
 - Principal variation search (zero window for every move after the first)
 - Aspiration windows (from depth 4, ±25, widened on fail low / high)
-- Null move pruning (R = 3)
+- Null move pruning (R = 3 + depth / 4 + up to 3 for an evaluation far above beta)
 - Late move reductions (logarithmic table, adjusted by history and by an "improving" flag; losing captures too;
   re-searched at full depth if the move beats alpha)
 - Shallow-node pruning: reverse futility, futility, late move pruning, SEE pruning
@@ -37,8 +36,9 @@ Every new version is accepted only after an Elo test against the previous one.
   bonus for the cutoff move, penalty for the quiet moves tried before it, gravity-bounded scores
 
 **Evaluation**
-- Hand-made: material + rule-based piece-square tables, blended by game phase
-- Own NNUE (experimental, off by default): trained only on the engine's own games, see [docs/NNUE.md](docs/NNUE.md)
+- Own NNUE, 768 → 32x2 → 16 → 16 → 1, trained only on the engine's own games, see [docs/NNUE.md](docs/NNUE.md)
+- Integer evaluation (int16 accumulator, int8 layers) with SSE4.1 or AVX2, accumulators updated incrementally
+- The network is embedded in the released exe; it is not in the repository. Without it: material only
 
 **Time control**
 - movetime, wtime/btime/winc/binc/movestogo, infinite
@@ -47,6 +47,7 @@ Every new version is accepted only after an Elo test against the previous one.
 
 | Version | vs previous | Elo |
 |---|---|---|
+| 009 | 008 | not played directly, see the release notes |
 | 008 | 007 | +18 ± 12 |
 | 007 | 006 | +173 ± 91 |
 | 006 | 005 | +35 ± 45 |
@@ -56,7 +57,7 @@ Every new version is accepted only after an Elo test against the previous one.
 | 002 | 001 | +195 ± 69 |
 | 001 | material only | +52 ± 68 |
 
-**Planned next**: a stronger own NNUE, trained on new games of this version.
+**Planned next**: further search improvements, then a larger own network trained on new games of this version.
 
 ## Using the engine
 
@@ -84,6 +85,9 @@ Open `BabuEgo.sln` in Visual Studio 2022 and build in **Release**, or:
 dotnet publish BabuEgo -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
 ```
 
+The repository contains no network: a build from source evaluates material only, unless a network file is
+put into `BabuEgo/Net/` before building or given with `EvalFile`.
+
 Started from a console it opens a small window; started by a GUI (input redirected) it speaks UCI.
 
 ## License
@@ -100,6 +104,41 @@ have the git tags `dev_001` – `dev_008`.
 
 All versions, newest first.
 
+### 009
+
+First version under the name BabuEgo: the engine's own neural network, evaluated with integers,
+and a stronger null move.
+
+#### Changes
+- Evaluation by the engine's own NNUE (768 → 32x2 → 16 → 16 → 1). It is trained only on games the engine played
+  against itself, generation after generation; this version uses the network trained on the data of
+  generations 2 to 10 ("Gen 10-2")
+- The network is embedded in the released exe and not part of the repository. UCI option `EvalFile`: `<embedded>`
+  (default), `<material>` (no network) or a network file
+- The piece-square tables are gone: without a network the evaluation is material only
+- Integer evaluation: int16 for the accumulator, int8 for the other layers
+- One exe for SSE4.1 and AVX2 processors: the wider registers are used if the processor has them
+- Null move reduction grows with the depth and with the evaluation:
+  R = 3 + depth / 4 + min((static evaluation − beta) / 200, 3)
+- No null move if the transposition table already says that the node is below beta
+- New name; versions have three digits
+- Bench: 19385 without a network, 22674 with the embedded one (008: 27059)
+
+#### Tests
+
+Not played against 008 directly; each step was tested on its own. Time control 10 s + 0.1 s,
+Karpov.pgn openings. Elo errors: 95 %.
+
+| Test | Games | W – L – D | Score | Elo |
+|---|---|---|---|---|
+| Network Gen 10-2 (float code) vs Ynode 0102 (CCRL Blitz 2854) | 400 | 230 – 74 – 96 | 69.5 % | +143 −30 +33 |
+| int16 / int8 vs float code, same network | 488 | 139 – 98 – 251 | 54.2 % | +29 −21 +22 |
+| Null move changes vs the version before them | 338 | 81 – 64 – 193 | 52.5 % | +17 −24 +24 |
+
+The last two matches were stopped before their planned end (600 and 400 games). The gain of the null move
+changes is likely, but within the error margin. Time forfeits: one in the second match (float code), none in the third.
+
+---
 ### 008
 
 Finer late move reductions, and the tools to train the engine's own NNUE (off by default).
