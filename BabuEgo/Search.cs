@@ -37,8 +37,10 @@ public sealed class Searcher
 
     // Null move pruning
     private const int NullMoveMinDepth = 3;         // not in shallow nodes
-    private const int NullMoveReduction = 3;        // R = NullMoveReduction + depth / NullMoveDepthDivisor:
+    private const int NullMoveReduction = 3;        // R = NullMoveReduction + depth / NullMoveDepthDivisor + eval bonus:
     private const int NullMoveDepthDivisor = 4;     // the pass is searched to depth - 1 - R
+    private const int NullMoveEvalDivisor = 200;    // eval bonus: one ply per 200 centipawns above beta,
+    private const int NullMoveMaxEvalBonus = 3;     // at most three
 
     // Reverse futility pruning: in a shallow node far above beta, return without searching
     private const int RfpMaxDepth = 6;
@@ -372,19 +374,26 @@ public sealed class Searcher
             return staticEval;
         }
 
+        // An earlier search (too shallow to end this node above) found that even our best move
+        // does not reach beta: then a pass will hardly reach it
+        bool ttBelowBeta = ttHit && tt.Bound == Bound.Upper && ScoreFromTT(tt.Score, ply) < beta;
+
         // Null move pruning: if we pass and a reduced search still reaches beta,
         // a real move will do at least as well: cut this node.
         // Not in check (passing would be illegal), not without pieces (zugzwang),
-        // not when we are already below beta, never twice in a row.
+        // not when we are already below beta (by the evaluation or by the TT), never twice in a row.
         if (allowNull && ply > 0 && !inCheck && depth >= NullMoveMinDepth
             && pos.HasNonPawnMaterial(color)
-            && staticEval >= beta)
+            && staticEval >= beta
+            && !ttBelowBeta)
         {
             Item(ply).Move = Move.None;   // the child has no previous move to answer
             pos.MakeNullMove(color, ref accumulators[ply + 1], out UnmakeInfo nullUndo);
 
-            // The deeper the node, the more is saved by a shallower check
-            int nullReduction = NullMoveReduction + depth / NullMoveDepthDivisor;
+            // The deeper the node, the more is saved by a shallower check.
+            // The further above beta, the less checking is needed.
+            int evalBonus = Math.Min((staticEval - beta) / NullMoveEvalDivisor, NullMoveMaxEvalBonus);
+            int nullReduction = NullMoveReduction + depth / NullMoveDepthDivisor + evalBonus;
             int nullScore = -Search(colorX, ref pos, depth - 1 - nullReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
             pos.UnmakeNullMove(color, in nullUndo);
 
