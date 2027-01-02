@@ -13,20 +13,16 @@ namespace BabuEgo;
 //   SSE  (128 bit)      2       4       8      16
 //   AVX2 (256 bit)      4       8      16      32
 //
-// Vector<T> has no method for three instructions that the engine needs. They are at the end of this class,
+// Vector<T> has no method for two instructions that the engine needs. They are at the end of this class,
 // with one branch for AVX2 and one for SSE. The JIT knows the CPU and removes the other branch.
 //
 // Rows are as long as an NNUE layer: always a multiple of RowUnit numbers (SizeCheck). An int8 row that is
-// not a multiple of an AVX2 register (16, 48, ...) is done with SSE registers: methods ending in Sse.
+// not a multiple of an AVX2 register (16, 48, ...) is multiplied with SSE registers: DotSse.
 public static unsafe class SIMD
 {
     public const int RowUnit = 16;   // 16 int8 fill one SSE register
 
-    private const int SseInts = 4;
     private const int SseBytes = 16;
-
-    // vpermq control byte: 64-bit blocks (0, 2, 1, 3)
-    private const byte SwapMiddleBlocks = 0xD8;
 
     public static int DoublesPerVector => Vector<double>.Count;
 
@@ -75,33 +71,26 @@ public static unsafe class SIMD
 
     }
 
-    // Σ left[i] × right[i]. Two registers of partial sums: an Add has to wait for the Add before it into
-    // the same register, so with two registers the CPU can work on two of them at the same time.
-    // The numbers are added in another order with AVX2 than with SSE, so the last digits can differ.
+    // Σ left[i] × right[i]. The numbers are added in another order with AVX2 than with SSE, so the last
+    // digits can differ.
     public static double Dot(ReadOnlySpan<double> left, ReadOnlySpan<double> right)
     {
-        Vector<double> sums1 = Vector<double>.Zero;
-        Vector<double> sums2 = Vector<double>.Zero;
+        Vector<double> sums = Vector<double>.Zero;
 
         fixed (double* leftPointer = left)
         fixed (double* rightPointer = right)
         {
-            for (int i = 0; i < left.Length; i += 2 * Vector<double>.Count)
+            for (int i = 0; i < left.Length; i += Vector<double>.Count)
             {
-                Vector<double> leftValues1 = Vector.Load(leftPointer + i);
-                Vector<double> rightValues1 = Vector.Load(rightPointer + i);
-                Vector<double> products1 = Vector.Multiply(leftValues1, rightValues1);
-                sums1 = Vector.Add(sums1, products1);
+                Vector<double> leftValues = Vector.Load(leftPointer + i);
+                Vector<double> rightValues = Vector.Load(rightPointer + i);
 
-                Vector<double> leftValues2 = Vector.Load(leftPointer + i + Vector<double>.Count);
-                Vector<double> rightValues2 = Vector.Load(rightPointer + i + Vector<double>.Count);
-                Vector<double> products2 = Vector.Multiply(leftValues2, rightValues2);
-                sums2 = Vector.Add(sums2, products2);
+                Vector<double> products = Vector.Multiply(leftValues, rightValues);
+                sums = Vector.Add(sums, products);
             }
 
         }
 
-        Vector<double> sums = Vector.Add(sums1, sums2);
         return Vector.Sum(sums);
     }
 
@@ -170,31 +159,21 @@ public static unsafe class SIMD
 
     }
 
-    // activated[i] = sum[i] × multiplier, rounded, then limited to 0 ... 127 (H1: multiplier = 127 / scale)
+    // activated[i] = sum[i] × multiplier, limited to 0 ... 127 and rounded (H1: multiplier = 127 / scale)
     public static void CReLU(ReadOnlySpan<short> sum, Span<byte> activated, float multiplier)
     {
-        if (sum.Length % Vector<byte>.Count != 0)
-        {
-            CReLUSse(sum, activated, multiplier);
-            return;
-        }
-
-        var multipliers = new Vector<float>(multiplier);
-
         fixed (short* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
         {
-            for (int i = 0; i < sum.Length; i += Vector<byte>.Count)
+            for (int i = 0; i < sum.Length; i += Vector<short>.Count)
             {
-                Vector<short> shorts1 = Vector.Load(sumPointer + i);
-                Vector<short> shorts2 = Vector.Load(sumPointer + i + Vector<short>.Count);
+                Vector<short> shorts = Vector.Load(sumPointer + i);
 
-                Vector.Widen(shorts1, out Vector<int> sums1, out Vector<int> sums2);
-                Vector.Widen(shorts2, out Vector<int> sums3, out Vector<int> sums4);
+                // One register of int16 to two of int32
+                Vector.Widen(shorts, out Vector<int> sums1, out Vector<int> sums2);
 
-                Vector<byte> result = CReLU(sums1, sums2, sums3, sums4, multipliers);
-
-                Vector.Store(result, activatedPointer + i);
+                StoreCReLU(sums1, multiplier, activatedPointer + i);
+                StoreCReLU(sums2, multiplier, activatedPointer + i + Vector<int>.Count);
             }
 
         }
@@ -204,65 +183,44 @@ public static unsafe class SIMD
     // The same for int32 sums (H2, H3: multiplier = 1 / scale)
     public static void CReLU(ReadOnlySpan<int> sum, Span<byte> activated, float multiplier)
     {
-        if (sum.Length % Vector<byte>.Count != 0)
-        {
-            CReLUSse(sum, activated, multiplier);
-            return;
-        }
-
-        var multipliers = new Vector<float>(multiplier);
-
         fixed (int* sumPointer = sum)
         fixed (byte* activatedPointer = activated)
         {
-            for (int i = 0; i < sum.Length; i += Vector<byte>.Count)
+            for (int i = 0; i < sum.Length; i += Vector<int>.Count)
             {
-                Vector<int> sums1 = Vector.Load(sumPointer + i);
-                Vector<int> sums2 = Vector.Load(sumPointer + i + Vector<int>.Count);
-                Vector<int> sums3 = Vector.Load(sumPointer + i + 2 * Vector<int>.Count);
-                Vector<int> sums4 = Vector.Load(sumPointer + i + 3 * Vector<int>.Count);
+                Vector<int> sums = Vector.Load(sumPointer + i);
 
-                Vector<byte> result = CReLU(sums1, sums2, sums3, sums4, multipliers);
-
-                Vector.Store(result, activatedPointer + i);
+                StoreCReLU(sums, multiplier, activatedPointer + i);
             }
 
         }
 
     }
 
-    // Four registers of int32 sums to one register of int8 outputs
+    // One register of sums to its outputs: sum × multiplier, limited to 0 ... 127, rounded, stored as int8
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<byte> CReLU(Vector<int> sums1, Vector<int> sums2, Vector<int> sums3, Vector<int> sums4,
-                                      Vector<float> multipliers)
+    private static void StoreCReLU(Vector<int> sums, float multiplier, byte* activated)
     {
-        Vector<int> values1 = MultiplyRounded(sums1, multipliers);
-        Vector<int> values2 = MultiplyRounded(sums2, multipliers);
-        Vector<int> values3 = MultiplyRounded(sums3, multipliers);
-        Vector<int> values4 = MultiplyRounded(sums4, multipliers);
-
-        Vector<short> shorts1 = PackSignedSaturate(values1, values2);
-        Vector<short> shorts2 = PackSignedSaturate(values3, values4);
-
-        // Everything below 0 becomes 0
-        shorts1 = Vector.Max(shorts1, Vector<short>.Zero);
-        shorts2 = Vector.Max(shorts2, Vector<short>.Zero);
-
-        // Everything above 127 becomes 127
-        Vector<sbyte> packed = PackSignedSaturate(shorts1, shorts2);
-        return Vector.AsVectorByte(packed);
-    }
-
-    // sums[i] × multipliers[i], rounded: + 0.5, then the fraction is dropped (negative results become 0 later)
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<int> MultiplyRounded(Vector<int> sums, Vector<float> multipliers)
-    {
-        var halves = new Vector<float>(0.5f);
-
         Vector<float> values = Vector.ConvertToSingle(sums);
-        values = Vector.Multiply(values, multipliers);
-        values = Vector.Add(values, halves);
-        return Vector.ConvertToInt32(values);
+
+        values = Vector.Multiply(values, new Vector<float>(multiplier));
+        values = Vector.Max(values, Vector<float>.Zero);
+        values = Vector.Min(values, new Vector<float>(Network.ActivatedMax));
+        values = Vector.Add(values, new Vector<float>(0.5f));       // rounds: the conversion to int drops the fraction
+
+        Vector<int> ints = Vector.ConvertToInt32(values);
+        Vector<short> shorts = Vector.Narrow(ints, ints);
+        Vector<sbyte> bytes = Vector.Narrow(shorts, shorts);        // the outputs are the first quarter
+
+        if (Vector<int>.Count == 8)
+        {
+            *(ulong*)activated = Vector.AsVectorUInt64(bytes)[0];   // AVX2: 8 outputs
+        }
+        else
+        {
+            *(uint*)activated = Vector.AsVectorUInt32(bytes)[0];    // SSE: 4 outputs
+        }
+
     }
 
     // Σ left[i] × right[i], left 0 ... 127.
@@ -295,84 +253,7 @@ public static unsafe class SIMD
         return Vector.Sum(sums);
     }
 
-    // ---- rows that do not fill AVX2 registers: always SSE ----
-
-    private static void CReLUSse(ReadOnlySpan<short> sum, Span<byte> activated, float multiplier)
-    {
-        Vector128<float> multipliers = Vector128.Create(multiplier);
-
-        fixed (short* sumPointer = sum)
-        fixed (byte* activatedPointer = activated)
-        {
-            for (int i = 0; i < sum.Length; i += SseBytes)
-            {
-                Vector128<int> sums1 = Sse41.ConvertToVector128Int32(sumPointer + i);
-                Vector128<int> sums2 = Sse41.ConvertToVector128Int32(sumPointer + i + SseInts);
-                Vector128<int> sums3 = Sse41.ConvertToVector128Int32(sumPointer + i + 2 * SseInts);
-                Vector128<int> sums4 = Sse41.ConvertToVector128Int32(sumPointer + i + 3 * SseInts);
-
-                Vector128<byte> result = CReLUSse(sums1, sums2, sums3, sums4, multipliers);
-
-                Sse2.Store(activatedPointer + i, result);
-            }
-
-        }
-
-    }
-
-    private static void CReLUSse(ReadOnlySpan<int> sum, Span<byte> activated, float multiplier)
-    {
-        Vector128<float> multipliers = Vector128.Create(multiplier);
-
-        fixed (int* sumPointer = sum)
-        fixed (byte* activatedPointer = activated)
-        {
-            for (int i = 0; i < sum.Length; i += SseBytes)
-            {
-                Vector128<int> sums1 = Sse2.LoadVector128(sumPointer + i);
-                Vector128<int> sums2 = Sse2.LoadVector128(sumPointer + i + SseInts);
-                Vector128<int> sums3 = Sse2.LoadVector128(sumPointer + i + 2 * SseInts);
-                Vector128<int> sums4 = Sse2.LoadVector128(sumPointer + i + 3 * SseInts);
-
-                Vector128<byte> result = CReLUSse(sums1, sums2, sums3, sums4, multipliers);
-
-                Sse2.Store(activatedPointer + i, result);
-            }
-
-        }
-
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> CReLUSse(Vector128<int> sums1, Vector128<int> sums2, Vector128<int> sums3,
-                                            Vector128<int> sums4, Vector128<float> multipliers)
-    {
-        Vector128<int> values1 = MultiplyRoundedSse(sums1, multipliers);
-        Vector128<int> values2 = MultiplyRoundedSse(sums2, multipliers);
-        Vector128<int> values3 = MultiplyRoundedSse(sums3, multipliers);
-        Vector128<int> values4 = MultiplyRoundedSse(sums4, multipliers);
-
-        Vector128<short> shorts1 = Sse2.PackSignedSaturate(values1, values2);
-        Vector128<short> shorts2 = Sse2.PackSignedSaturate(values3, values4);
-
-        shorts1 = Sse2.Max(shorts1, Vector128<short>.Zero);
-        shorts2 = Sse2.Max(shorts2, Vector128<short>.Zero);
-
-        Vector128<sbyte> packed = Sse2.PackSignedSaturate(shorts1, shorts2);
-        return packed.AsByte();
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> MultiplyRoundedSse(Vector128<int> sums, Vector128<float> multipliers)
-    {
-        Vector128<float> halves = Vector128.Create(0.5f);
-
-        Vector128<float> values = Sse2.ConvertToVector128Single(sums);
-        values = Sse.Multiply(values, multipliers);
-        values = Sse.Add(values, halves);
-        return Sse2.ConvertToVector128Int32WithTruncation(values);
-    }
-
+    // For rows that do not fill AVX2 registers
     private static int DotSse(ReadOnlySpan<byte> left, ReadOnlySpan<sbyte> right)
     {
         Vector128<short> ones = Vector128<short>.One;
@@ -425,38 +306,6 @@ public static unsafe class SIMD
         }
 
         Vector128<int> narrow = Sse2.MultiplyAddAdjacent(left.AsVector128(), right.AsVector128());
-        return narrow.AsVector();
-    }
-
-    // Two registers of int32 to one of int16: first left, then right; what does not fit stays at the limit.
-    // The AVX2 instruction works on each half of the registers alone and gives the blocks
-    // (left 1, right 1, left 2, right 2); swapping the two in the middle puts them in order.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<short> PackSignedSaturate(Vector<int> left, Vector<int> right)
-    {
-        if (Avx2.IsSupported)
-        {
-            Vector256<short> blocks = Avx2.PackSignedSaturate(left.AsVector256(), right.AsVector256());
-            Vector256<long> ordered = Avx2.Permute4x64(blocks.AsInt64(), SwapMiddleBlocks);
-            return ordered.AsInt16().AsVector();
-        }
-
-        Vector128<short> narrow = Sse2.PackSignedSaturate(left.AsVector128(), right.AsVector128());
-        return narrow.AsVector();
-    }
-
-    // Two registers of int16 to one of int8
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<sbyte> PackSignedSaturate(Vector<short> left, Vector<short> right)
-    {
-        if (Avx2.IsSupported)
-        {
-            Vector256<sbyte> blocks = Avx2.PackSignedSaturate(left.AsVector256(), right.AsVector256());
-            Vector256<long> ordered = Avx2.Permute4x64(blocks.AsInt64(), SwapMiddleBlocks);
-            return ordered.AsSByte().AsVector();
-        }
-
-        Vector128<sbyte> narrow = Sse2.PackSignedSaturate(left.AsVector128(), right.AsVector128());
         return narrow.AsVector();
     }
 }

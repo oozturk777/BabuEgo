@@ -141,7 +141,7 @@ the trainer and the network file stay in double.
 - Two int16 accumulators per position, updated incrementally on make/unmake;
   a king move refreshes that side's accumulator from scratch (features depend on the king square).
 - `SIMD` uses `Vector<T>`: 128-bit registers with SSE (at least SSE4.1), 256-bit with AVX2, one exe for both.
-  Only three instructions that `Vector<T>` does not have need a branch for each. Int8 rows that are not a
+  Only two instructions that `Vector<T>` does not have need a branch for each. Int8 rows that are not a
   multiple of 32 (H3, output) always use SSE.
 
 ## Generation 0 network size
