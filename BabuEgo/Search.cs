@@ -37,7 +37,8 @@ public sealed class Searcher
 
     // Null move pruning
     private const int NullMoveMinDepth = 3;         // not in shallow nodes
-    private const int NullMoveReduction = 3;        // R: the pass is searched to depth - 1 - R
+    private const int NullMoveReduction = 3;        // R = NullMoveReduction + depth / NullMoveDepthDivisor:
+    private const int NullMoveDepthDivisor = 4;     // the pass is searched to depth - 1 - R
 
     // Reverse futility pruning: in a shallow node far above beta, return without searching
     private const int RfpMaxDepth = 6;
@@ -382,7 +383,9 @@ public sealed class Searcher
             Item(ply).Move = Move.None;   // the child has no previous move to answer
             pos.MakeNullMove(color, ref accumulators[ply + 1], out UnmakeInfo nullUndo);
 
-            int nullScore = -Search(colorX, ref pos, depth - 1 - NullMoveReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
+            // The deeper the node, the more is saved by a shallower check
+            int nullReduction = NullMoveReduction + depth / NullMoveDepthDivisor;
+            int nullScore = -Search(colorX, ref pos, depth - 1 - nullReduction, ply + 1, -beta, -beta + 1, ref childPv, false);
             pos.UnmakeNullMove(color, in nullUndo);
 
             if (stop)
