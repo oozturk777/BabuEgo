@@ -18,10 +18,6 @@ public sealed class Network
     public const int OutputShift = 24;         // output: sum × multiplier >> 24
     private const int CReLUShift = 15;         // H1, H2, H3: fixed by the instruction (pmulhrsw)
 
-    // SIMD.CReLU first limits the int32 sums of H2 and H3 to int16. The limit must still be 127 or more
-    // after the division by the scale.
-    private const double MaxHiddenScale = (double)short.MaxValue / ActivatedMax;   // 258
-
     public short[][] InputWeights = Array.Empty<short[]>();
     public short[] InputBias = Array.Empty<short>();
     public sbyte[][] H2WeightsStm = Array.Empty<sbyte[]>();
@@ -81,8 +77,8 @@ public sealed class Network
         double outputMax = MaxAbs<double>(trained.OutputWeights);
 
         double h1Scale = (double)short.MaxValue / (NnueConfig.MaxPieces + 1) / Math.Max(inputWeightsMax, inputBiasMax);
-        double h2Scale = Math.Min(sbyte.MaxValue / Math.Max(h2StmMax, h2NotStmMax), MaxHiddenScale);
-        double h3Scale = Math.Min(sbyte.MaxValue / h3Max, MaxHiddenScale);
+        double h2Scale = sbyte.MaxValue / Math.Max(h2StmMax, h2NotStmMax);
+        double h3Scale = sbyte.MaxValue / h3Max;
         double outputScale = sbyte.MaxValue / outputMax;
 
         return new Network

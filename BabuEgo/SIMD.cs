@@ -208,7 +208,7 @@ public static unsafe class SIMD
     }
 
     // The same for int32 sums (H2, H3). First they become int16; a sum that does not fit stays at the int16
-    // limit. That changes nothing: the limit / scale is still 127 or more (Network keeps the scale small enough).
+    // limit. That changes nothing: the limit / scale is still above 127 (scales are about 65, up to 258 is fine).
     public static void CReLU(ReadOnlySpan<int> sum, Span<byte> activated, short multiplier)
     {
         if (sum.Length % Vector<byte>.Count != 0)
