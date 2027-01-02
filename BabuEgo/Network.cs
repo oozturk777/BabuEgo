@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.InteropServices;
 
 namespace BabuEgo;
 
@@ -68,46 +67,85 @@ public sealed class Network
     // The doubles just read, as integers
     private static Network FromTrained()
     {
-        double inputWeightsMax = MaxAbs<InlineArrayNnueH1<double>>(trained.InputWeights);
-        double inputBiasMax = MaxAbs<double>(trained.InputBias);
-        double h2StmMax = MaxAbs<InlineArrayNnueH1<double>>(trained.H2WeightsStm);
-        double h2NotStmMax = MaxAbs<InlineArrayNnueH1<double>>(trained.H2WeightsNotStm);
-        double h3Max = MaxAbs<InlineArrayNnueH2<double>>(trained.H3Weights);
-        double outputMax = MaxAbs<double>(trained.OutputWeights);
+        // The largest |weight| of every layer
+        double h1Max = MaxAbs(trained.InputBias);
+        for (int input = 0; input < NnueConfig.Inputs; input++)
+        {
+            h1Max = Math.Max(h1Max, MaxAbs(trained.InputWeights[input]));
+        }
 
-        double h1Scale = (double)short.MaxValue / (NnueConfig.MaxPieces + 1) / Math.Max(inputWeightsMax, inputBiasMax);
-        double h2Scale = sbyte.MaxValue / Math.Max(h2StmMax, h2NotStmMax);
+        double h2Max = 0.0;
+        for (int y = 0; y < NnueConfig.H2; y++)
+        {
+            h2Max = Math.Max(h2Max, MaxAbs(trained.H2WeightsStm[y]));
+            h2Max = Math.Max(h2Max, MaxAbs(trained.H2WeightsNotStm[y]));
+        }
+
+        double h3Max = 0.0;
+        for (int x = 0; x < NnueConfig.H3; x++)
+        {
+            h3Max = Math.Max(h3Max, MaxAbs(trained.H3Weights[x]));
+        }
+
+        double outputMax = MaxAbs(trained.OutputWeights);
+
+        // The scales
+        double h1Scale = (double)short.MaxValue / (NnueConfig.MaxPieces + 1) / h1Max;
+        double h2Scale = sbyte.MaxValue / h2Max;
         double h3Scale = sbyte.MaxValue / h3Max;
         double outputScale = sbyte.MaxValue / outputMax;
 
-        return new Network
+        // The weights and biases as integers
+        var network = new Network();
+
+        network.InputWeights = new short[NnueConfig.Inputs][];
+        for (int input = 0; input < NnueConfig.Inputs; input++)
         {
-            InputWeights = RowsToShort<InlineArrayNnueH1<double>>(trained.InputWeights, h1Scale),
-            InputBias = ToShort(trained.InputBias, h1Scale),
-            H2WeightsStm = RowsToSbyte<InlineArrayNnueH1<double>>(trained.H2WeightsStm, h2Scale),
-            H2WeightsNotStm = RowsToSbyte<InlineArrayNnueH1<double>>(trained.H2WeightsNotStm, h2Scale),
-            H2Bias = ToInt(trained.H2Bias, ActivatedMax * h2Scale),
-            H3Weights = RowsToSbyte<InlineArrayNnueH2<double>>(trained.H3Weights, h3Scale),
-            H3Bias = ToInt(trained.H3Bias, ActivatedMax * h3Scale),
-            OutputWeights = ToSbyte(trained.OutputWeights, outputScale),
-            OutputBias = (int)Math.Round(trained.OutputBias * ActivatedMax * outputScale),
+            network.InputWeights[input] = ToShort(trained.InputWeights[input], h1Scale);
+        }
 
-            H1Multiplier = (float)(ActivatedMax / h1Scale),
-            H2Multiplier = (float)(1.0 / h2Scale),
-            H3Multiplier = (float)(1.0 / h3Scale),
+        network.InputBias = ToShort(trained.InputBias, h1Scale);
 
-            // 'checked': a network whose weights are too large for the multiplier is refused, not played wrong
-            OutputMultiplier = checked((int)Math.Round(NnueConfig.OutputScale / (ActivatedMax * outputScale) * (1 << OutputShift)))
-        };
+        network.H2WeightsStm = new sbyte[NnueConfig.H2][];
+        network.H2WeightsNotStm = new sbyte[NnueConfig.H2][];
+        for (int y = 0; y < NnueConfig.H2; y++)
+        {
+            network.H2WeightsStm[y] = ToSbyte(trained.H2WeightsStm[y], h2Scale);
+            network.H2WeightsNotStm[y] = ToSbyte(trained.H2WeightsNotStm[y], h2Scale);
+        }
+
+        network.H2Bias = ToInt(trained.H2Bias, ActivatedMax * h2Scale);
+
+        network.H3Weights = new sbyte[NnueConfig.H3][];
+        for (int x = 0; x < NnueConfig.H3; x++)
+        {
+            network.H3Weights[x] = ToSbyte(trained.H3Weights[x], h3Scale);
+        }
+
+        network.H3Bias = ToInt(trained.H3Bias, ActivatedMax * h3Scale);
+
+        network.OutputWeights = ToSbyte(trained.OutputWeights, outputScale);
+        network.OutputBias = (int)Math.Round(trained.OutputBias * ActivatedMax * outputScale);
+
+        // From a sum to the output of the layer
+        network.H1Multiplier = (float)(ActivatedMax / h1Scale);
+        network.H2Multiplier = (float)(1.0 / h2Scale);
+        network.H3Multiplier = (float)(1.0 / h3Scale);
+
+        // 'checked': a network whose weights are too large for the multiplier is refused, not played wrong
+        double outputMultiplier = NnueConfig.OutputScale / (ActivatedMax * outputScale) * (1 << OutputShift);
+        network.OutputMultiplier = checked((int)Math.Round(outputMultiplier));
+
+        return network;
     }
 
-    // The largest |value|; TRow is double or a row of doubles
-    private static double MaxAbs<TRow>(ReadOnlySpan<TRow> rows) where TRow : struct
+    // The largest |value|
+    private static double MaxAbs(ReadOnlySpan<double> values)
     {
         double max = 0.0;
-        foreach (double value in MemoryMarshal.Cast<TRow, double>(rows))
+        for (int i = 0; i < values.Length; i++)
         {
-            max = Math.Max(max, Math.Abs(value));
+            max = Math.Max(max, Math.Abs(values[i]));
         }
 
         return max;
@@ -142,29 +180,6 @@ public sealed class Network
         for (int i = 0; i < values.Length; i++)
         {
             result[i] = (int)Math.Round(values[i] * scale);
-        }
-
-        return result;
-    }
-
-    // A matrix: every row (TRow, a struct of doubles) to an integer array
-    private static short[][] RowsToShort<TRow>(ReadOnlySpan<TRow> rows, double scale) where TRow : struct
-    {
-        var result = new short[rows.Length][];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            result[i] = ToShort(MemoryMarshal.Cast<TRow, double>(rows.Slice(i, 1)), scale);
-        }
-
-        return result;
-    }
-
-    private static sbyte[][] RowsToSbyte<TRow>(ReadOnlySpan<TRow> rows, double scale) where TRow : struct
-    {
-        var result = new sbyte[rows.Length][];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            result[i] = ToSbyte(MemoryMarshal.Cast<TRow, double>(rows.Slice(i, 1)), scale);
         }
 
         return result;
